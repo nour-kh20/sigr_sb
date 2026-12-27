@@ -1,0 +1,2347 @@
+﻿C:\xampp\htdocs\sigr-sb\index.phpn`phpn
+
+<?php
+require_once __DIR__ . "/includes/lang.php";
+
+if (isset($_SESSION["user_id"]) && ($_SESSION["role"] ?? "") === "citizen") {
+    header("Location: citizen/dashboard.php");
+} else {
+    header("Location: login.php");
+}
+exit;
+n`n
+C:\xampp\htdocs\sigr-sb\login.phpn`phpn
+<?php
+$pageTitle = "SIGR-SB";
+require "config/database.php";
+require_once "includes/lang.php";
+
+$error = "";
+
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $birth_cert = trim($_POST["birth_cert_number"] ?? "");
+    $password   = $_POST["password"] ?? "";
+
+    try {
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE birth_cert_number = ?");
+        $stmt->execute([$birth_cert]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($user && password_verify($password, $user["password"])) {
+            session_regenerate_id(true);
+            $_SESSION["user_id"]   = $user["id"];
+            $_SESSION["user_name"] = $user["first_name"] . " " . $user["last_name"];
+            $_SESSION["role"]      = $user["role"];
+
+            if ($user["role"] === "admin") {
+                header("Location: admin/dashboard.php");
+            } elseif ($user["role"] === "employee") {
+                header("Location: employee/dashboard.php");
+            } else {
+                header("Location: citizen/dashboard.php");
+            }
+            exit;
+        } else {
+            $error = t('err_login');
+        }
+    } catch (PDOException $e) {
+        $error = t('err_server');
+    }
+}
+
+require "includes/header.php";
+?>
+
+<main class="auth-layout">
+
+    <section class="form-side">
+        <div class="card">
+            <div class="card-icon"><i class="fa-solid fa-right-to-bracket"></i></div>
+            <h2><?php echo t('login_title'); ?></h2>
+            <p class="subtitle"><?php echo t('login_subtitle'); ?></p>
+
+            <?php if ($error): ?><div class="alert alert-error"><?php echo $error; ?></div><?php endif; ?>
+
+            <form method="post" action="login.php">
+                <div class="form-grid">
+
+                    <div class="field full">
+                        <label><?php echo t('birth_cert'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-file-lines"></i>
+                            <input type="text" name="birth_cert_number" placeholder="<?php echo t('birth_cert_ph'); ?>" pattern="[0-9]{5}" maxlength="5" inputmode="numeric" title="<?php echo t('birth_cert_title'); ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="field full">
+                        <label><?php echo t('password'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-lock"></i>
+                            <input type="password" name="password" placeholder="<?php echo t('password_ph'); ?>" required>
+                        </div>
+                    </div>
+
+                </div>
+
+                <br>
+                <button type="submit" class="btn"><i class="fa-solid fa-right-to-bracket"></i> <?php echo t('login_btn'); ?></button>
+
+                <div class="divider"><span><?php echo t('or'); ?></span></div>
+
+                <a href="register.php" class="btn btn-outline"><?php echo t('no_account'); ?></a>
+            </form>
+        </div>
+    </section>
+
+    <section class="hero">
+        <h2><?php echo t('hero_title'); ?></h2>
+        <p><?php echo t('hero_sub'); ?></p>
+
+        <div class="hero-features">
+            <div class="hero-feature">
+                <i class="fa-solid fa-passport"></i>
+                <strong><?php echo t('passport'); ?></strong>
+                <?php echo t('passport_sub'); ?>
+            </div>
+            <div class="hero-feature">
+                <i class="fa-solid fa-id-card"></i>
+                <strong><?php echo t('id_card'); ?></strong>
+                <?php echo t('id_card_sub'); ?>
+            </div>
+            <div class="hero-feature">
+                <i class="fa-solid fa-car"></i>
+                <strong><?php echo t('license'); ?></strong>
+                <?php echo t('license_sub'); ?>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<?php require "includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\logout.phpn`phpn
+<?php
+session_start();
+session_unset();
+session_destroy();
+header("Location: login.php");
+exit;
+n`n
+C:\xampp\htdocs\sigr-sb\register.phpn`phpn
+<?php
+$pageTitle = "SIGR-SB";
+require "config/database.php";
+require_once "includes/lang.php";
+
+$error = "";
+$success = "";
+
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $first_name = trim($_POST["first_name"] ?? "");
+    $last_name  = trim($_POST["last_name"] ?? "");
+    $phone      = trim($_POST["phone"] ?? "");
+    $email      = trim($_POST["email"] ?? "");
+    $birth_cert = trim($_POST["birth_cert_number"] ?? "");
+    $password   = $_POST["password"] ?? "";
+    $confirm    = $_POST["password_confirm"] ?? "";
+
+    if (!preg_match('/^[0-9]{5}$/', $birth_cert)) {
+        $error = t('err_birth_cert');
+    } elseif ($password !== $confirm) {
+        $error = t('err_password_match');
+    } elseif (strlen($password) < 6) {
+        $error = t('err_password_short');
+    } else {
+        try {
+            $check = $pdo->prepare("SELECT id FROM users WHERE birth_cert_number = ? OR email = ?");
+            $check->execute([$birth_cert, $email]);
+
+            if ($check->fetch()) {
+                $error = t('err_exists');
+            } else {
+                $hash = password_hash($password, PASSWORD_DEFAULT);
+                $insert = $pdo->prepare(
+                    "INSERT INTO users (birth_cert_number, first_name, last_name, email, phone, password, role)
+                     VALUES (?, ?, ?, ?, ?, ?, 'citizen')"
+                );
+                $insert->execute([$birth_cert, $first_name, $last_name, $email, $phone, $hash]);
+                $success = t('success_register');
+            }
+        } catch (PDOException $e) {
+            $error = t('err_server');
+        }
+    }
+}
+
+require "includes/header.php";
+?>
+
+<main class="auth-layout">
+
+    <section class="form-side">
+        <div class="card">
+            <div class="card-icon"><i class="fa-solid fa-user"></i></div>
+            <h2><?php echo t('register_title'); ?></h2>
+            <p class="subtitle"><?php echo t('register_subtitle'); ?></p>
+                        <?php if ($error): ?><div class="alert alert-error"><?php echo $error; ?></div><?php endif; ?>
+            <?php if ($success): ?><div class="alert alert-success"><?php echo $success; ?></div><?php endif; ?>
+
+            <form method="post" action="register.php">
+                <div class="form-grid">
+
+                    <div class="field">
+                        <label><?php echo t('first_name'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-user"></i>
+                            <input type="text" name="first_name" placeholder="<?php echo t('first_name_ph'); ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label><?php echo t('last_name'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-user"></i>
+                            <input type="text" name="last_name" placeholder="<?php echo t('last_name_ph'); ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label><?php echo t('phone'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-phone"></i>
+                            <input type="text" name="phone" placeholder="<?php echo t('phone_ph'); ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label><?php echo t('email'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-envelope"></i>
+                            <input type="email" name="email" placeholder="<?php echo t('email_ph'); ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="field full">
+                        <label><?php echo t('birth_cert'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-file-lines"></i>
+                            <input type="text" name="birth_cert_number" placeholder="<?php echo t('birth_cert_ph'); ?>" pattern="[0-9]{5}" maxlength="5" inputmode="numeric" title="<?php echo t('birth_cert_title'); ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label><?php echo t('password'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-lock"></i>
+                            <input type="password" name="password" placeholder="<?php echo t('password_ph'); ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label><?php echo t('password_confirm'); ?></label>
+                        <div class="input-wrap">
+                            <i class="fa-solid fa-lock"></i>
+                            <input type="password" name="password_confirm" placeholder="<?php echo t('password_confirm_ph'); ?>" required>
+                        </div>
+                    </div>
+
+                </div>
+
+                <label class="check-row">
+                    <input type="checkbox" name="terms" required>
+                    <?php echo t('terms'); ?>
+                </label>
+
+                <button type="submit" class="btn"><i class="fa-solid fa-user-plus"></i> <?php echo t('register_btn'); ?></button>
+
+                <div class="divider"><span><?php echo t('or'); ?></span></div>
+
+                <a href="login.php" class="btn btn-outline"><?php echo t('have_account'); ?></a>
+            </form>
+        </div>
+    </section>
+
+    <section class="hero">
+        <h2><?php echo t('hero_title'); ?></h2>
+        <p><?php echo t('hero_sub'); ?></p>
+
+        <div class="hero-features">
+            <div class="hero-feature">
+                <i class="fa-solid fa-passport"></i>
+                <strong><?php echo t('passport'); ?></strong>
+                <?php echo t('passport_sub'); ?>
+            </div>
+            <div class="hero-feature">
+                <i class="fa-solid fa-id-card"></i>
+                <strong><?php echo t('id_card'); ?></strong>
+                <?php echo t('id_card_sub'); ?>
+            </div>
+            <div class="hero-feature">
+                <i class="fa-solid fa-car"></i>
+                <strong><?php echo t('license'); ?></strong>
+                <?php echo t('license_sub'); ?>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<?php require "includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\appointments.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+date_default_timezone_set('Africa/Algiers');
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    header("Location: ../login.php");
+    exit;
+}
+
+$userId = (int)$_SESSION["user_id"];
+
+// Ø¥Ù„ØºØ§Ø¡ Ù…ÙˆØ¹Ø¯ (Ù„Ù„Ù…ÙˆØ§Ø¹ÙŠØ¯ Ø§Ù„Ù…Ø­Ø¬ÙˆØ²Ø© Ø§Ù„ØªÙŠ Ù„Ù… ÙŠØ­Ù† ÙˆÙ‚ØªÙ‡Ø§ ÙÙ‚Ø·)
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $result = "failed";
+    if (csrf_check()) {
+        $stmt = $pdo->prepare(
+            "UPDATE appointments SET status = 'cancelled'
+             WHERE id = ? AND user_id = ? AND status = 'pending'
+               AND CONCAT(appt_date, ' ', appt_time) > ?"
+        );
+        $stmt->execute([(int)($_POST["id"] ?? 0), $userId, date("Y-m-d H:i:s")]);
+        if ($stmt->rowCount() === 1) {
+            $result = "cancelled";
+        }
+    }
+    header("Location: appointments.php?msg=" . $result);
+    exit;
+}
+$msg = $_GET["msg"] ?? "";
+
+$col  = "name_" . $currentLang;
+$stmt = $pdo->prepare(
+    "SELECT a.id, a.appt_date, a.appt_time, a.status, a.created_at,
+            s.$col AS service_name, m.$col AS wilaya_name, m.id AS wilaya_id
+     FROM appointments a
+     JOIN services s ON s.id = a.service_id
+     JOIN municipalities m ON m.id = a.municipality_id
+     WHERE a.user_id = ?
+     ORDER BY a.appt_date DESC, a.appt_time DESC"
+);
+$stmt->execute([$userId]);
+$rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Ù†ÙØµÙ„ Ø§Ù„Ù‚Ø§Ø¯Ù…Ø© Ø¹Ù† Ø§Ù„Ø³Ø§Ø¨Ù‚Ø©
+$now = date("Y-m-d H:i:s");
+$upcoming = [];
+$past = [];
+foreach ($rows as $r) {
+    $isUpcoming = in_array($r["status"], ["pending", "confirmed"]) && ($r["appt_date"] . " " . $r["appt_time"]) >= $now;
+    if ($isUpcoming) { $upcoming[] = $r; } else { $past[] = $r; }
+}
+$upcoming = array_reverse($upcoming);   // Ø§Ù„Ø£Ù‚Ø±Ø¨ Ø£ÙˆÙ„Ø§Ù‹
+
+$groups = [
+    ["title" => t('upcoming_appts'), "rows" => $upcoming, "empty" => t('no_upcoming')],
+    ["title" => t('past_appts'),     "rows" => $past,     "empty" => ""],
+];
+$months = t('months');
+$days   = t('days_full');
+
+$activePage = 'appointments';
+$pageTitle  = "SIGR-SB";
+require __DIR__ . "/../includes/header.php";
+?>
+
+<main class="citizen-layout">
+    <div class="citizen-main">
+        <div class="citizen-content">
+
+            <div class="page-title">
+                <h2><i class="fa-solid fa-calendar-check"></i> <?php echo t('my_appointments'); ?></h2>
+                <p><?php echo t('appt_subtitle'); ?></p>
+            </div>
+
+            <?php if ($msg === 'cancelled'): ?>
+                <div class="alert alert-success"><?php echo t('msg_cancelled'); ?></div>
+            <?php elseif ($msg === 'failed'): ?>
+                <div class="alert alert-error"><?php echo t('msg_cancel_failed'); ?></div>
+            <?php endif; ?>
+
+            <?php if (!$rows): ?>
+                <div class="book-card"><p class="empty-note"><?php echo t('no_appts'); ?></p></div>
+            <?php else: ?>
+                <?php foreach ($groups as $g): ?>
+                    <?php if (!$g["rows"] && $g["empty"] === ""): continue; endif; ?>
+                    <h3 class="section-title"><?php echo $g["title"]; ?></h3>
+
+                    <?php if (!$g["rows"]): ?>
+                        <p class="empty-note"><?php echo $g["empty"]; ?></p>
+                    <?php else: ?>
+                        <div class="table-wrap">
+                            <table class="appt-table">
+                                <thead>
+                                    <tr>
+                                        <th><?php echo t('ticket_ref'); ?></th>
+                                        <th><?php echo t('wilaya_label'); ?></th>
+                                        <th><?php echo t('service_label'); ?></th>
+                                        <th><?php echo t('date_label'); ?></th>
+                                        <th><?php echo t('time_label'); ?></th>
+                                        <th><?php echo t('status_label'); ?></th>
+                                        <th><?php echo t('actions_label'); ?></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                <?php foreach ($g["rows"] as $r): ?>
+                                    <?php
+                                        $ts        = strtotime($r["appt_date"]);
+                                        $start     = strtotime($r["appt_time"]);
+                                        $ref       = sprintf("RDV-%s-%05d", date("Y", strtotime($r["created_at"])), $r["id"]);
+                                        $canCancel = $r["status"] === "pending" && ($r["appt_date"] . " " . $r["appt_time"]) > $now;
+                                    ?>
+                                    <tr>
+                                        <td data-label="<?php echo t('ticket_ref'); ?>"><span class="ltr"><?php echo $ref; ?></span></td>
+                                        <td data-label="<?php echo t('wilaya_label'); ?>"><?php echo sprintf('%02d', $r['wilaya_id']) . ' - ' . htmlspecialchars($r['wilaya_name']); ?></td>
+                                        <td data-label="<?php echo t('service_label'); ?>"><?php echo htmlspecialchars($r['service_name']); ?></td>
+                                        <td data-label="<?php echo t('date_label'); ?>"><?php echo $days[(int)date("w", $ts)] . " " . date("j", $ts) . " " . $months[(int)date("n", $ts) - 1] . " " . date("Y", $ts); ?></td>
+                                        <td data-label="<?php echo t('time_label'); ?>"><span class="ltr"><?php echo date("H:i", $start) . " - " . date("H:i", $start + 600); ?></span></td>
+                                        <td data-label="<?php echo t('status_label'); ?>"><span class="badge badge-<?php echo $r['status']; ?>"><?php echo t('status_' . $r['status']); ?></span></td>
+                                        <td data-label="<?php echo t('actions_label'); ?>">
+                                            <div class="appt-actions">
+                                                <a href="ticket.php?id=<?php echo $r['id']; ?>" class="btn-mini"><i class="fa-solid fa-ticket"></i> <?php echo t('view_ticket'); ?></a>
+                                                                                                <a href="documents.php?id=<?php echo $r['id']; ?>" class="btn-mini"><i class="fa-solid fa-folder-open"></i> <?php echo t('docs_button'); ?></a>
+                                                <?php if ($canCancel): ?>
+                                                    <form method="post" action="appointments.php" class="cancel-form">
+                                                        <?php echo csrf_field(); ?>
+                                                        <input type="hidden" name="id" value="<?php echo $r['id']; ?>">
+                                                        <button type="submit" class="btn-mini danger"><i class="fa-solid fa-xmark"></i> <?php echo t('cancel_appt'); ?></button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            <?php endif; ?>
+
+        </div>
+    </div>
+
+    <?php require __DIR__ . "/../includes/citizen_nav.php"; ?>
+</main>
+
+<script>
+const CONFIRM_TEXT = <?php echo json_encode(t('cancel_confirm'), JSON_UNESCAPED_UNICODE); ?>;
+document.querySelectorAll("form.cancel-form").forEach(f => {
+    f.addEventListener("submit", e => { if (!confirm(CONFIRM_TEXT)) e.preventDefault(); });
+});
+</script>
+
+<?php require __DIR__ . "/../includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\book.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    header("Location: ../login.php");
+    exit;
+}
+
+$col      = "name_" . $currentLang;
+$services = $pdo->query("SELECT id, $col AS name FROM services ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+$wilayas  = $pdo->query("SELECT id, $col AS name FROM municipalities ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+
+$jsText = [
+    "months"      => t('months'),
+    "days"        => $currentLang === "ar" ? t('days_full') : ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"],
+    "daysFull"    => t('days_full'),
+    "needWilaya"  => t('need_wilaya'),
+    "needService" => t('need_service'),
+    "pickDate"    => t('pick_date'),
+    "noSlots"     => t('no_slots'),
+    "full"        => t('slot_full'),
+    "morning"     => t('morning'),
+    "afternoon"   => t('afternoon'),
+    "choice"      => t('your_choice'),
+];
+
+$activePage = 'book';
+$pageTitle  = "SIGR-SB";
+require __DIR__ . "/../includes/header.php";
+?>
+
+<main class="citizen-layout">
+
+    <div class="citizen-main">
+        <div class="citizen-content">
+
+            <div class="page-title">
+                <h2><i class="fa-solid fa-calendar-days"></i> <?php echo t('book_title'); ?></h2>
+                <p><?php echo t('book_flow'); ?></p>
+            </div>
+
+            <div class="book-card">
+
+                <div class="book-row">
+                    <div class="field">
+                        <label><span class="step-no">1</span><?php echo t('choose_wilaya'); ?></label>
+                        <select id="municipality" class="book-select">
+                            <option value="">â€”</option>
+                            <?php foreach ($wilayas as $w): ?>
+                                <option value="<?php echo $w['id']; ?>"><?php echo sprintf('%02d', $w['id']) . ' - ' . htmlspecialchars($w['name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label><span class="step-no">2</span><?php echo t('choose_service'); ?></label>
+                        <select id="service" class="book-select" disabled>
+                            <option value="">â€”</option>
+                            <?php foreach ($services as $s): ?>
+                                <option value="<?php echo $s['id']; ?>"><?php echo htmlspecialchars($s['name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="book-row">
+                    <div class="field">
+                        <label><span class="step-no">3</span><?php echo t('choose_date'); ?></label>
+                        <div class="calendar locked" id="calBox">
+                            <div class="cal-head">
+                                <button type="button" id="prevMonth" class="cal-nav">&#8249;</button>
+                                <strong id="monthLabel"></strong>
+                                <button type="button" id="nextMonth" class="cal-nav">&#8250;</button>
+                            </div>
+                            <div class="cal-grid" id="calDays"></div>
+                            <div class="cal-grid" id="calGrid"></div>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label><span class="step-no">4</span><?php echo t('choose_time'); ?></label>
+                        <div id="slotsBox" class="slots-box"></div>
+                        <p class="time-note"><i class="fa-solid fa-hourglass-half"></i> <?php echo t('slot_hint'); ?></p>
+                        <p class="time-note"><i class="fa-solid fa-circle-info"></i> <?php echo t('time_note'); ?></p>
+                    </div>
+                </div>
+
+                <div id="summary" class="book-summary" style="display:none;"></div>
+
+                               <form method="post" action="confirm.php">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="municipality" id="f_municipality">
+                    <input type="hidden" name="service" id="f_service">
+                    <input type="hidden" name="date" id="f_date">
+                    <input type="hidden" name="time" id="f_time">
+                    <button type="submit" class="btn" id="confirmBtn" disabled>
+                        <i class="fa-solid fa-calendar-check"></i> <?php echo t('confirm_booking'); ?>
+                    </button>
+                </form>
+
+            </div>
+        </div>
+    </div>
+
+    <?php require __DIR__ . "/../includes/citizen_nav.php"; ?>
+
+</main>
+
+<script>
+const T = <?php echo json_encode($jsText, JSON_UNESCAPED_UNICODE); ?>;
+const pad = n => String(n).padStart(2, "0");
+const fmt = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+
+// 08:00 -> 08:10
+const addMin = (t, m) => {
+    const p = t.split(":").map(Number);
+    const total = p[0] * 60 + p[1] + m;
+    return pad(Math.floor(total / 60)) + ":" + pad(total % 60);
+};
+const range = t => t + " - " + addMin(t, 10);
+
+const niceDate = iso => {
+    const p = iso.split("-").map(Number);
+    const d = new Date(p[0], p[1] - 1, p[2]);
+    return T.daysFull[d.getDay()] + " " + d.getDate() + " " + T.months[d.getMonth()] + " " + d.getFullYear();
+};
+
+const today = new Date(); today.setHours(0, 0, 0, 0);
+const minDate = new Date(today); minDate.setDate(minDate.getDate() + 1);
+const maxDate = new Date(today); maxDate.setDate(maxDate.getDate() + 60);
+
+let viewYear = minDate.getFullYear();
+let viewMonth = minDate.getMonth();
+let selDate = "", selTime = "";
+
+const muniEl = document.getElementById("municipality");   // Ø§Ù„ÙˆÙ„Ø§ÙŠØ©
+const serviceEl = document.getElementById("service");     // Ø§Ù„Ø®Ø¯Ù…Ø©
+const calBox = document.getElementById("calBox");
+const slotsBox = document.getElementById("slotsBox");
+
+document.getElementById("calDays").innerHTML =
+    T.days.map(d => '<div class="cal-dayname">' + d + '</div>').join("");
+
+function renderCalendar() {
+    document.getElementById("monthLabel").textContent = T.months[viewMonth] + " " + viewYear;
+    const grid = document.getElementById("calGrid");
+    grid.innerHTML = "";
+
+    const first = new Date(viewYear, viewMonth, 1);
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+    for (let i = 0; i < first.getDay(); i++) {
+        grid.appendChild(document.createElement("div"));
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+        const d = new Date(viewYear, viewMonth, day);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = day;
+        btn.className = "cal-day";
+        const weekend = d.getDay() === 5 || d.getDay() === 6;
+        if (d < minDate || d > maxDate || weekend) {
+            btn.disabled = true;
+        } else {
+            if (fmt(d) === selDate) btn.classList.add("selected");
+            btn.onclick = () => { selDate = fmt(d); selTime = ""; renderCalendar(); loadSlots(); };
+        }
+        grid.appendChild(btn);
+    }
+}
+
+document.getElementById("prevMonth").onclick = () => {
+    viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } renderCalendar();
+};
+document.getElementById("nextMonth").onclick = () => {
+    viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } renderCalendar();
+};
+
+function showHint(text) {
+    slotsBox.innerHTML = '<p class="slots-hint">' + text + '</p>';
+}
+
+// Ø§Ù„Ø®Ø¯Ù…Ø© ØªÙÙØªØ­ Ø¨Ø¹Ø¯ Ø§Ù„ÙˆÙ„Ø§ÙŠØ©ØŒ ÙˆØ§Ù„Ø±Ø²Ù†Ø§Ù…Ø© Ø¨Ø¹Ø¯ Ø§Ù„Ø§Ø«Ù†ØªÙŠÙ†
+function refreshLocks() {
+    serviceEl.disabled = !muniEl.value;
+    calBox.classList.toggle("locked", !(muniEl.value && serviceEl.value));
+}
+
+function loadSlots() {
+    selTime = "";
+    refreshLocks();
+    updateSummary();
+    if (!muniEl.value) { showHint(T.needWilaya); return; }
+    if (!serviceEl.value) { showHint(T.needService); return; }
+    if (!selDate) { showHint(T.pickDate); return; }
+
+    fetch("slots.php?municipality=" + muniEl.value + "&service=" + serviceEl.value + "&date=" + selDate)
+        .then(r => r.json())
+        .then(data => {
+            const slots = data.slots || [];
+            if (!slots.length) { showHint(T.noSlots); return; }
+            const build = (title, list) => {
+                let h = '<h4>' + title + '</h4><div class="slots-grid">';
+                list.forEach(s => {
+                    h += s.left > 0
+                        ? '<button type="button" class="slot" data-time="' + s.time + '">' + range(s.time) + '</button>'
+                        : '<button type="button" class="slot" disabled title="' + T.full + '">' + range(s.time) + '</button>';
+                });
+                return h + '</div>';
+            };
+            slotsBox.innerHTML =
+                build(T.morning, slots.filter(s => s.time < "13:00")) +
+                build(T.afternoon, slots.filter(s => s.time >= "13:00"));
+
+            slotsBox.querySelectorAll(".slot:not([disabled])").forEach(b => {
+                b.onclick = () => {
+                    slotsBox.querySelectorAll(".slot").forEach(x => x.classList.remove("selected"));
+                    b.classList.add("selected");
+                    selTime = b.dataset.time;
+                    updateSummary();
+                };
+            });
+        })
+        .catch(() => { slotsBox.innerHTML = ""; });
+}
+
+function updateSummary() {
+    const box = document.getElementById("summary");
+    const btn = document.getElementById("confirmBtn");
+    if (muniEl.value && serviceEl.value && selDate && selTime) {
+        const wilayaName = muniEl.options[muniEl.selectedIndex].text.replace(/^\d+\s-\s/, "");
+        box.textContent = T.choice + " " + wilayaName + " â€” " +
+            serviceEl.options[serviceEl.selectedIndex].text + " â€” " + niceDate(selDate) + " â€” ";
+        const span = document.createElement("span");
+        span.className = "ltr";
+        span.textContent = range(selTime);
+        box.appendChild(span);
+        box.style.display = "block";
+        document.getElementById("f_municipality").value = muniEl.value;
+        document.getElementById("f_service").value = serviceEl.value;
+        document.getElementById("f_date").value = selDate;
+        document.getElementById("f_time").value = selTime;
+        btn.disabled = false;
+    } else {
+        box.style.display = "none";
+        btn.disabled = true;
+    }
+}
+
+muniEl.onchange = () => { if (!muniEl.value) serviceEl.value = ""; loadSlots(); };
+serviceEl.onchange = loadSlots;
+renderCalendar();
+loadSlots();
+</script>
+
+<?php require __DIR__ . "/../includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\confirm.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+date_default_timezone_set('Africa/Algiers');
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    header("Location: ../login.php");
+    exit;
+}
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    header("Location: book.php");
+    exit;
+}
+
+$userId  = (int)$_SESSION["user_id"];
+$muni    = (int)($_POST["municipality"] ?? 0);
+$service = (int)($_POST["service"] ?? 0);
+$date    = $_POST["date"] ?? "";
+$time    = $_POST["time"] ?? "";
+$error   = "";
+$apptId  = 0;
+
+// 1) Ø§Ù„ØªØ­Ù‚Ù‚ Ù…Ù† ØµØ­Ø© Ø§Ù„Ø·Ù„Ø¨
+if (!csrf_check()) {
+    $error = t('bk_err_csrf');
+} else {
+    $d  = DateTime::createFromFormat("Y-m-d", $date);
+    $ok = $d && $d->format("Y-m-d") === $date
+        && preg_match('/^\d{2}:\d{2}$/', $time) && $muni > 0 && $service > 0;
+    if ($ok) {
+        $dow     = (int)$d->format("w");   // Ø§Ù„Ø¬Ù…Ø¹Ø©=5 Ø§Ù„Ø³Ø¨Øª=6
+        $minutes = (int)substr($time, 0, 2) * 60 + (int)substr($time, 3, 2);
+        $inHours = ($minutes >= 480 && $minutes < 720) || ($minutes >= 840 && $minutes < 960);
+        $ok = $dow !== 5 && $dow !== 6
+            && $date >= date("Y-m-d", strtotime("+1 day"))
+            && $date <= date("Y-m-d", strtotime("+60 days"))
+            && $inHours && $minutes % 10 === 0;
+    }
+    if (!$ok) {
+        $error = t('bk_err_invalid');
+    }
+}
+
+// 2) Ø§Ù„Ø­Ø¬Ø² Ø¯Ø§Ø®Ù„ Ù…Ø¹Ø§Ù…Ù„Ø©ØŒ Ù…Ø¹ Ù‚ÙÙ„ (Ø§Ù„ÙˆÙ„Ø§ÙŠØ© + Ø§Ù„Ø®Ø¯Ù…Ø©) Ø­ØªÙ‰ Ù„Ø§ ÙŠØªØ¬Ø§ÙˆØ² Ù…ÙˆØ§Ø·Ù†Ø§Ù† Ø§Ù„Ø¹Ø¯Ø¯ ÙÙŠ Ù†ÙØ³ Ø§Ù„Ù„Ø­Ø¸Ø©
+if ($error === "") {
+    try {
+        $pdo->beginTransaction();
+
+        $stmt = $pdo->prepare("SELECT staff_count FROM service_capacity WHERE municipality_id = ? AND service_id = ? FOR UPDATE");
+        $stmt->execute([$muni, $service]);
+        $staff = $stmt->fetchColumn();
+
+        // Ù‡Ù„ Ø¹Ù†Ø¯ Ø§Ù„Ù…ÙˆØ§Ø·Ù† Ù…ÙˆØ¹Ø¯ Ù‚Ø§Ø¦Ù… Ù„Ù†ÙØ³ Ø§Ù„Ø®Ø¯Ù…Ø©ØŸ
+        $stmt = $pdo->prepare(
+            "SELECT id, municipality_id, appt_date, appt_time FROM appointments
+             WHERE user_id = ? AND service_id = ? AND status IN ('pending', 'confirmed')
+               AND CONCAT(appt_date, ' ', appt_time) >= ?
+             LIMIT 1"
+        );
+        $stmt->execute([$userId, $service, date("Y-m-d H:i:s")]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        $same = $existing
+            && (int)$existing["municipality_id"] === $muni
+            && $existing["appt_date"] === $date
+            && substr($existing["appt_time"], 0, 5) === $time;
+
+        // Ù‡Ù„ Ø¹Ù†Ø¯Ù‡ Ù…ÙˆØ¹Ø¯ Ø¢Ø®Ø± ÙÙŠ Ù†ÙØ³ Ø§Ù„ÙŠÙˆÙ… ÙˆØ§Ù„ÙˆÙ‚ØªØŸ
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM appointments
+             WHERE user_id = ? AND appt_date = ? AND appt_time = ? AND status IN ('pending', 'confirmed')"
+        );
+        $stmt->execute([$userId, $date, $time . ":00"]);
+        $overlap = (int)$stmt->fetchColumn();
+
+        // ÙƒÙ… Ù…ÙƒØ§Ù†Ø§Ù‹ Ø§Ù…ØªÙ„Ø£ ÙÙŠ Ù‡Ø°Ø§ Ø§Ù„ÙˆÙ‚ØªØŸ
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM appointments
+             WHERE service_id = ? AND municipality_id = ? AND appt_date = ? AND appt_time = ? AND status <> 'cancelled'"
+        );
+        $stmt->execute([$service, $muni, $date, $time . ":00"]);
+        $taken = (int)$stmt->fetchColumn();
+
+        if ($staff === false || (int)$staff < 1) {
+            $error = t('bk_err_unavailable');
+        } elseif ($same) {
+            $apptId = (int)$existing["id"];          // Ø¶ØºØ·Ø© Ù…Ø²Ø¯ÙˆØ¬Ø©: Ù†ÙØ³ Ø§Ù„Ù…ÙˆØ¹Ø¯ØŒ Ù†Ø¹Ø±Ø¶ ØªØ°ÙƒØ±ØªÙ‡
+        } elseif ($existing) {
+            $error = t('bk_err_same_service');
+        } elseif ($overlap > 0) {
+            $error = t('bk_err_overlap');
+        } elseif ($taken >= (int)$staff) {
+            $error = t('bk_err_taken');
+        } else {
+            $stmt = $pdo->prepare(
+                "INSERT INTO appointments (user_id, service_id, municipality_id, appt_date, appt_time, status)
+                 VALUES (?, ?, ?, ?, ?, 'pending')"
+            );
+            $stmt->execute([$userId, $service, $muni, $date, $time . ":00"]);
+            $apptId = (int)$pdo->lastInsertId();
+        }
+
+        if ($error === "") {
+            $pdo->commit();
+        } else {
+            $pdo->rollBack();
+        }
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        $error = t('bk_err_server');
+    }
+}
+
+if ($error === "" && $apptId > 0) {
+    header("Location: ticket.php?id=" . $apptId . "&new=1");
+    exit;
+}
+
+$activePage = 'book';
+$pageTitle  = "SIGR-SB";
+require __DIR__ . "/../includes/header.php";
+?>
+
+<main class="citizen-layout">
+    <div class="citizen-main">
+        <div class="citizen-content">
+
+            <div class="page-title">
+                <h2><i class="fa-solid fa-triangle-exclamation"></i> <?php echo t('booking_failed_title'); ?></h2>
+            </div>
+
+            <div class="book-card">
+                <div class="alert alert-error"><?php echo $error; ?></div>
+                <a href="book.php" class="btn btn-small"><i class="fa-solid fa-calendar-days"></i> <?php echo t('back_to_booking'); ?></a>
+            </div>
+
+        </div>
+    </div>
+
+    <?php require __DIR__ . "/../includes/citizen_nav.php"; ?>
+</main>
+
+<?php require __DIR__ . "/../includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\dashboard.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+date_default_timezone_set('Africa/Algiers');
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    header("Location: ../login.php");
+    exit;
+}
+
+$col = "name_" . $currentLang;
+$stmt = $pdo->prepare(
+    "SELECT a.id, a.appt_date, a.appt_time, s.$col AS service_name, m.$col AS wilaya_name, m.id AS wilaya_id
+     FROM appointments a
+     JOIN services s ON s.id = a.service_id
+     JOIN municipalities m ON m.id = a.municipality_id
+     WHERE a.user_id = ? AND a.status IN ('pending', 'confirmed')
+       AND CONCAT(a.appt_date, ' ', a.appt_time) >= ?
+     ORDER BY a.appt_date, a.appt_time
+     LIMIT 1"
+);
+$stmt->execute([$_SESSION["user_id"], date("Y-m-d H:i:s")]);
+$next = $stmt->fetch(PDO::FETCH_ASSOC);
+
+$months = t('months');
+$days   = t('days_full');
+
+$activePage = 'home';
+$pageTitle  = "SIGR-SB";
+require __DIR__ . "/../includes/header.php";
+?>
+
+<main class="citizen-layout">
+
+    <div class="citizen-main">
+
+        <section class="citizen-banner">
+            <div class="banner-photo"></div>
+            <div class="banner-text">
+                <i class="fa-solid fa-users"></i>
+                <h2><?php echo t('citizen_welcome'); ?></h2>
+                <p><?php echo t('citizen_tagline'); ?></p>
+            </div>
+        </section>
+
+        <div class="citizen-content">
+            <div class="info-grid">
+
+                <section class="info-card">
+                    <h3><i class="fa-regular fa-calendar-check"></i> <?php echo t('next_appointment'); ?></h3>
+                    <div class="info-body">
+                        <?php if ($next): ?>
+                            <?php
+                                $ts    = strtotime($next["appt_date"]);
+                                $start = strtotime($next["appt_time"]);
+                            ?>
+                            <div class="next-appt">
+                                <div class="date-box">
+                                    <span><?php echo $days[(int)date("w", $ts)]; ?></span>
+                                    <strong><?php echo date("j", $ts); ?></strong>
+                                    <small><?php echo $months[(int)date("n", $ts) - 1] . " " . date("Y", $ts); ?></small>
+                                </div>
+                                <ul class="info-list">
+                                    <li>
+                                        <i class="fa-solid fa-location-dot"></i>
+                                        <span><?php echo t('wilaya_label'); ?>: <strong><?php echo sprintf('%02d', $next["wilaya_id"]) . ' - ' . htmlspecialchars($next["wilaya_name"]); ?></strong></span>
+                                    </li>
+                                    <li>
+                                        <i class="fa-solid fa-id-card"></i>
+                                        <span><?php echo t('service_label'); ?>: <strong><?php echo htmlspecialchars($next["service_name"]); ?></strong></span>
+                                    </li>
+                                    <li>
+                                        <i class="fa-regular fa-clock"></i>
+                                        <span><?php echo t('time_label'); ?>: <strong class="ltr"><?php echo date("H:i", $start) . " - " . date("H:i", $start + 600); ?></strong></span>
+                                    </li>
+                                </ul>
+                            </div>
+                                                       <div class="card-actions">
+                                <a href="ticket.php?id=<?php echo $next['id']; ?>" class="btn btn-outline btn-small">
+                                    <i class="fa-solid fa-ticket"></i> <?php echo t('view_ticket'); ?>
+                                </a>
+                                <a href="documents.php?id=<?php echo $next['id']; ?>" class="btn btn-outline btn-small">
+                                    <i class="fa-solid fa-folder-open"></i> <?php echo t('docs_button'); ?>
+                                </a>
+                            </div>
+                        <?php else: ?>
+                            <p class="empty-note"><?php echo t('no_next'); ?></p>
+                        <?php endif; ?>
+                    </div>
+                </section>
+
+                <section class="info-card">
+                    <h3><i class="fa-solid fa-circle-info"></i> <?php echo t('reception_info'); ?></h3>
+                    <div class="info-body">
+                        <ul class="info-list">
+                            <li>
+                                <i class="fa-regular fa-clock"></i>
+                                <span><?php echo t('reception_days'); ?><br><?php echo t('reception_hours'); ?></span>
+                            </li>
+                            <li>
+                                <i class="fa-solid fa-hourglass-half"></i>
+                                <span><?php echo t('appt_duration'); ?></span>
+                            </li>
+                            <li>
+                                <i class="fa-solid fa-person-walking"></i>
+                                <span><?php echo t('time_note'); ?></span>
+                            </li>
+                            <li>
+                                <i class="fa-solid fa-headset"></i>
+                                <span><?php echo t('help_center'); ?>: <strong class="ltr">3030</strong></span>
+                            </li>
+                        </ul>
+                    </div>
+                </section>
+
+            </div>
+        </div>
+
+    </div>
+
+    <?php require __DIR__ . "/../includes/citizen_nav.php"; ?>
+
+</main>
+
+<?php require __DIR__ . "/../includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\documents.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+date_default_timezone_set('Africa/Algiers');
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    header("Location: ../login.php");
+    exit;
+}
+
+$userId  = (int)$_SESSION["user_id"];
+$apptId  = (int)($_GET["id"] ?? 0);
+$col     = "name_" . $currentLang;
+$noteCol = "note_" . $currentLang;
+$maxSize = 5 * 1024 * 1024;                       // 5 Ù…ÙŠØºØ§Ø¨Ø§ÙŠØª
+$storage = __DIR__ . "/../storage/documents";
+$self    = "documents.php?id=" . $apptId;
+
+// Ø­Ø°Ù Ù…Ù„Ù Ù…Ù† Ø§Ù„Ù‚Ø±Øµ (Ø¨Ø§Ø³Ù… Ø¹Ø´ÙˆØ§Ø¦ÙŠ ØµØ§Ù„Ø­ ÙÙ‚Ø·)
+function delete_stored($dir, $name) {
+    if (preg_match('/^[a-f0-9]{32}\.(pdf|jpg|png)$/', $name)) {
+        @unlink($dir . "/" . $name);
+    }
+}
+function file_size_text($bytes) {
+    return $bytes >= 1048576 ? round($bytes / 1048576, 1) . " MB" : max(1, (int)round($bytes / 1024)) . " KB";
+}
+
+// Ø§Ù„Ù…ÙˆØ¹Ø¯ (ÙŠØ¬Ø¨ Ø£Ù† ÙŠØ®Øµ Ù‡Ø°Ø§ Ø§Ù„Ù…ÙˆØ§Ø·Ù†)
+$stmt = $pdo->prepare(
+    "SELECT a.id, a.service_id, a.request_type_id, a.appt_date, a.appt_time, a.status, a.created_at,
+            s.$col AS service_name, m.$col AS wilaya_name, m.id AS wilaya_id
+     FROM appointments a
+     JOIN services s ON s.id = a.service_id
+     JOIN municipalities m ON m.id = a.municipality_id
+     WHERE a.id = ? AND a.user_id = ?"
+);
+$stmt->execute([$apptId, $userId]);
+$a = $stmt->fetch(PDO::FETCH_ASSOC);
+if (!$a) {
+    header("Location: appointments.php");
+    exit;
+}
+
+// Ø§Ù„ØªØ¹Ø¯ÙŠÙ„ Ù…Ø³Ù…ÙˆØ­ Ù„Ù„Ù…ÙˆØ§Ø¹ÙŠØ¯ Ø§Ù„Ù…Ø­Ø¬ÙˆØ²Ø© Ø§Ù„ØªÙŠ Ù„Ù… ÙŠØ­Ù† ÙˆÙ‚ØªÙ‡Ø§
+$editable = in_array($a["status"], ["pending", "confirmed"])
+    && ($a["appt_date"] . " " . $a["appt_time"]) > date("Y-m-d H:i:s");
+
+$error = "";
+$msg   = $_GET["msg"] ?? "";
+
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $form = $_POST["form"] ?? "";
+
+    if (!csrf_check()) {
+        $error = t('bk_err_csrf');
+    } elseif (!$editable) {
+        $error = t('docs_err_closed');
+
+    // ---- Ø­ÙØ¸ Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨ ----
+    } elseif ($form === "type") {
+        $typeId = (int)($_POST["request_type"] ?? 0);
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointment_documents WHERE appointment_id = ?");
+        $stmt->execute([$apptId]);
+        if ((int)$stmt->fetchColumn() > 0) {
+            $error = t('docs_type_locked');
+        } else {
+            $stmt = $pdo->prepare("SELECT id FROM request_types WHERE id = ? AND service_id = ? AND active = 1");
+            $stmt->execute([$typeId, $a["service_id"]]);
+            if (!$stmt->fetch()) {
+                $error = t('docs_err_invalid');
+            } else {
+                $pdo->prepare("UPDATE appointments SET request_type_id = ? WHERE id = ? AND user_id = ?")
+                    ->execute([$typeId, $apptId, $userId]);
+                header("Location: " . $self . "&msg=type");
+                exit;
+            }
+        }
+
+    // ---- Ø±ÙØ¹ Ø£Ùˆ Ø§Ø³ØªØ¨Ø¯Ø§Ù„ Ù…Ù„Ù ----
+    } elseif ($form === "upload") {
+        if (!$a["request_type_id"]) {
+            $error = t('docs_err_no_type');
+        } else {
+            $docId = (int)($_POST["doc"] ?? 0);
+            $stmt = $pdo->prepare("SELECT id, mode FROM required_documents WHERE id = ? AND request_type_id = ? AND active = 1");
+            $stmt->execute([$docId, $a["request_type_id"]]);
+            $doc = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            $stmt = $pdo->prepare("SELECT id, stored_name, status FROM appointment_documents WHERE appointment_id = ? AND document_id = ?");
+            $stmt->execute([$apptId, $docId]);
+            $old = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            $f       = $_FILES["file"] ?? null;
+            $allowed = ["application/pdf" => "pdf", "image/jpeg" => "jpg", "image/png" => "png"];
+
+            if (!$doc) {
+                $error = t('docs_err_invalid');
+            } elseif ($doc["mode"] === "onsite") {
+                $error = t('docs_err_onsite');
+            } elseif ($old && $old["status"] === "accepted") {
+                $error = t('docs_err_locked');
+            } elseif (!$f || $f["error"] === UPLOAD_ERR_NO_FILE) {
+                $error = t('docs_err_file');
+            } elseif ($f["error"] === UPLOAD_ERR_INI_SIZE || $f["error"] === UPLOAD_ERR_FORM_SIZE || $f["size"] > $maxSize) {
+                $error = t('docs_err_size');
+            } elseif ($f["error"] !== UPLOAD_ERR_OK || $f["size"] < 1 || !is_uploaded_file($f["tmp_name"])) {
+                $error = t('docs_err_file');
+            } else {
+                // Ù†ØªØ­Ù‚Ù‚ Ù…Ù† Ø§Ù„Ù…Ø­ØªÙˆÙ‰ Ø§Ù„ÙØ¹Ù„ÙŠ Ù„Ù„Ù…Ù„Ù Ù„Ø§ Ù…Ù† Ø§Ù…ØªØ¯Ø§Ø¯Ù‡
+                $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f["tmp_name"]);
+                $head = (string)file_get_contents($f["tmp_name"], false, null, 0, 5);
+                $valid = isset($allowed[$mime])
+                    && ($mime === "application/pdf" ? $head === "%PDF-" : @getimagesize($f["tmp_name"]) !== false);
+
+                if (!$valid) {
+                    $error = t('docs_err_format');
+                } else {
+                    // Ø§Ø³Ù… Ø§Ù„Ù…Ù„Ù Ø§Ù„Ø£ØµÙ„ÙŠ (Ù„Ù„Ø¹Ø±Ø¶ ÙÙ‚Ø·): Ù†Ù†Ø¸Ù‘ÙÙ‡ ÙˆÙ†Ù‚ØµÙ‘Ù‡ Ù‚Ø¨Ù„ Ø£ÙŠ ÙƒØªØ§Ø¨Ø© Ø¹Ù„Ù‰ Ø§Ù„Ù‚Ø±Øµ
+                    $parts = preg_split('#[\\\\/]#', (string)$f["name"]);
+                    $orig  = (string)preg_replace('/[\x00-\x1F\x7F]/u', '', (string)end($parts));
+                    $orig  = preg_match('/^.{0,120}/us', $orig, $cut) ? $cut[0] : substr($orig, 0, 120);
+                    if ($orig === "") {
+                        $orig = "document." . $allowed[$mime];
+                    }
+
+                    if (!is_dir($storage)) {
+                        mkdir($storage, 0775, true);
+                    }
+                    $stored = bin2hex(random_bytes(16)) . "." . $allowed[$mime];
+                    if (!move_uploaded_file($f["tmp_name"], $storage . "/" . $stored)) {
+                        $error = t('docs_err_file');
+                    } else {
+                        try {
+                            if ($old) {
+                                $pdo->prepare(
+                                    "UPDATE appointment_documents
+                                     SET original_name = ?, stored_name = ?, mime = ?, size = ?, status = 'pending',
+                                         reject_reason = NULL, uploaded_at = NOW(), reviewed_at = NULL, reviewed_by = NULL
+                                     WHERE id = ?"
+                                )->execute([$orig, $stored, $mime, (int)$f["size"], $old["id"]]);
+                                delete_stored($storage, $old["stored_name"]);
+                            } else {
+                                $pdo->prepare(
+                                    "INSERT INTO appointment_documents (appointment_id, document_id, original_name, stored_name, mime, size)
+                                     VALUES (?, ?, ?, ?, ?, ?)"
+                                )->execute([$apptId, $docId, $orig, $stored, $mime, (int)$f["size"]]);
+                            }
+                            header("Location: " . $self . "&msg=uploaded");
+                            exit;
+                        } catch (PDOException $e) {
+                            delete_stored($storage, $stored);
+                            $error = t('bk_err_server');
+                        }
+                    }
+                }
+            }
+        }
+
+    // ---- Ø­Ø°Ù Ù…Ù„Ù ----
+    } elseif ($form === "delete") {
+        $stmt = $pdo->prepare("SELECT id, stored_name, status FROM appointment_documents WHERE id = ? AND appointment_id = ?");
+        $stmt->execute([(int)($_POST["file"] ?? 0), $apptId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            $error = t('docs_err_invalid');
+        } elseif ($row["status"] === "accepted") {
+            $error = t('docs_err_locked');
+        } else {
+            $pdo->prepare("DELETE FROM appointment_documents WHERE id = ?")->execute([$row["id"]]);
+            delete_stored($storage, $row["stored_name"]);
+            header("Location: " . $self . "&msg=deleted");
+            exit;
+        }
+    }
+}
+
+// Ø£Ù†ÙˆØ§Ø¹ Ø§Ù„Ø·Ù„Ø¨ Ø§Ù„Ù…ØªØ§Ø­Ø© Ù„Ù‡Ø°Ù‡ Ø§Ù„Ø®Ø¯Ù…Ø©
+$stmt = $pdo->prepare("SELECT id, $col AS name FROM request_types WHERE service_id = ? AND active = 1 ORDER BY sort_order, id");
+$stmt->execute([$a["service_id"]]);
+$types = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚ Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© Ù„Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨ Ø§Ù„Ù…Ø®ØªØ§Ø± ÙˆÙ…Ø§ Ø±ÙÙØ¹ Ù…Ù†Ù‡Ø§
+$docs = [];
+if ($a["request_type_id"]) {
+    $stmt = $pdo->prepare(
+        "SELECT r.id, r.$col AS name, r.$noteCol AS note, r.is_required, r.mode,
+                d.id AS file_id, d.original_name, d.size, d.status AS file_status, d.reject_reason
+         FROM required_documents r
+         LEFT JOIN appointment_documents d ON d.document_id = r.id AND d.appointment_id = ?
+         WHERE r.request_type_id = ? AND r.active = 1
+         ORDER BY r.sort_order, r.id"
+    );
+    $stmt->execute([$apptId, $a["request_type_id"]]);
+    $docs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+$hasFiles = false;
+$need = 0;
+$done = 0;
+foreach ($docs as $d) {
+    if ($d["file_id"]) { $hasFiles = true; }
+    if ($d["is_required"] && $d["mode"] !== "onsite") {
+        $need++;
+        if ($d["file_id"] && $d["file_status"] !== "rejected") { $done++; }   // Ø§Ù„Ù…Ø±ÙÙˆØ¶Ø© ØªØ­ØªØ§Ø¬ Ø¥Ø¹Ø§Ø¯Ø© Ø±ÙØ¹
+    }
+}
+$percent = $need ? (int)round($done * 100 / $need) : 0;
+
+$modeIcon = ["upload" => "fa-cloud-arrow-up", "original" => "fa-clipboard-check", "onsite" => "fa-building-columns"];
+$badgeOf  = ["none" => "badge-none", "pending" => "badge-review", "accepted" => "badge-ok", "rejected" => "badge-rej"];
+$months   = t('months');
+$days     = t('days_full');
+$ts       = strtotime($a["appt_date"]);
+$start    = strtotime($a["appt_time"]);
+$ref      = sprintf("RDV-%s-%05d", date("Y", strtotime($a["created_at"])), $a["id"]);
+
+$activePage = 'appointments';
+$pageTitle  = "SIGR-SB";
+require __DIR__ . "/../includes/header.php";
+?>
+
+<main class="citizen-layout">
+    <div class="citizen-main">
+        <div class="citizen-content">
+
+            <div class="page-title">
+                <h2><i class="fa-solid fa-folder-open"></i> <?php echo t('docs_title'); ?></h2>
+                <p>
+                    <span class="ltr"><?php echo $ref; ?></span> â€”
+                    <?php echo htmlspecialchars($a["service_name"]); ?> â€”
+                    <?php echo sprintf('%02d', $a["wilaya_id"]) . ' ' . htmlspecialchars($a["wilaya_name"]); ?> â€”
+                    <?php echo $days[(int)date("w", $ts)] . " " . date("j", $ts) . " " . $months[(int)date("n", $ts) - 1] . " " . date("Y", $ts); ?>
+                    (<span class="ltr"><?php echo date("H:i", $start) . " - " . date("H:i", $start + 600); ?></span>)
+                </p>
+            </div>
+
+            <?php if ($msg === 'type'): ?><div class="alert alert-success"><?php echo t('docs_msg_type'); ?></div>
+            <?php elseif ($msg === 'uploaded'): ?><div class="alert alert-success"><?php echo t('docs_msg_uploaded'); ?></div>
+            <?php elseif ($msg === 'deleted'): ?><div class="alert alert-success"><?php echo t('docs_msg_deleted'); ?></div><?php endif; ?>
+            <?php if ($error): ?><div class="alert alert-error"><?php echo $error; ?></div><?php endif; ?>
+
+            <div class="notice" role="note">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <div>
+                    <strong><?php echo t('docs_notice_title'); ?></strong>
+                    <p><?php echo t('docs_notice'); ?></p>
+                </div>
+            </div>
+
+            <?php if (!$editable): ?>
+                <div class="alert alert-error"><?php echo t('docs_readonly'); ?></div>
+            <?php endif; ?>
+
+            <section class="form-card type-card">
+                <h3><?php echo t('docs_request_type'); ?></h3>
+                <form method="post" action="<?php echo $self; ?>">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="form" value="type">
+                    <div class="type-row">
+                        <select name="request_type" class="book-select" required<?php echo (!$editable || $hasFiles) ? ' disabled' : ''; ?>>
+                            <option value="" disabled<?php echo $a["request_type_id"] ? '' : ' selected'; ?>><?php echo t('docs_choose_type'); ?></option>
+                            <?php foreach ($types as $ty): ?>
+                                <option value="<?php echo $ty['id']; ?>"<?php echo (int)$a["request_type_id"] === (int)$ty['id'] ? ' selected' : ''; ?>><?php echo htmlspecialchars($ty['name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <?php if ($editable && !$hasFiles): ?>
+                            <button type="submit" class="btn btn-small"><i class="fa-solid fa-floppy-disk"></i> <?php echo t('docs_save'); ?></button>
+                        <?php endif; ?>
+                    </div>
+                    <p class="hint"><?php echo $hasFiles ? t('docs_type_locked') : t('docs_type_hint'); ?></p>
+                </form>
+            </section>
+
+            <?php if ($docs): ?>
+                <section class="doc-section">
+
+                    <?php if ($need): ?>
+                        <div class="doc-progress">
+                            <strong><span class="ltr"><?php echo $done . " / " . $need; ?></span></strong>
+                            <span><?php echo t('docs_progress'); ?></span>
+                            <div class="progress"><span style="width: <?php echo $percent; ?>%"></span></div>
+                        </div>
+                    <?php endif; ?>
+
+                    <div class="doc-list">
+                        <?php foreach ($docs as $d): ?>
+                            <?php
+                                $stKey = $d["file_id"] ? $d["file_status"] : "none";
+                                $canEditFile = $editable && $d["mode"] !== "onsite" && $d["file_status"] !== "accepted";
+                            ?>
+                            <article class="doc-item">
+                                <div class="doc-main">
+                                    <div class="doc-name">
+                                        <?php echo htmlspecialchars($d["name"]); ?>
+                                        <?php if ($d["is_required"]): ?>
+                                            <span class="chip chip-req"><?php echo t('docs_required'); ?></span>
+                                        <?php else: ?>
+                                            <span class="chip chip-cond"><?php echo t('docs_conditional'); ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php if ($d["note"]): ?><div class="doc-note"><?php echo htmlspecialchars($d["note"]); ?></div><?php endif; ?>
+                                    <div class="doc-mode"><i class="fa-solid <?php echo $modeIcon[$d["mode"]]; ?>"></i> <?php echo t('docs_mode_' . $d["mode"]); ?></div>
+                                </div>
+
+                                <?php if ($d["mode"] !== "onsite"): ?>
+                                    <div class="doc-side">
+                                        <span class="badge <?php echo $badgeOf[$stKey]; ?>"><?php echo t('docs_st_' . ($stKey === "accepted" ? "accepted" : ($stKey === "rejected" ? "rejected" : ($stKey === "pending" ? "pending" : "none")))); ?></span>
+
+                                        <?php if ($d["file_id"]): ?>
+                                            <div class="doc-file">
+                                                <i class="fa-regular fa-file"></i>
+                                                <?php echo htmlspecialchars($d["original_name"]); ?>
+                                                <span class="ltr">(<?php echo file_size_text((int)$d["size"]); ?>)</span>
+                                            </div>
+                                            <?php if ($d["file_status"] === "rejected" && $d["reject_reason"]): ?>
+                                                <div class="doc-reason"><?php echo t('docs_reason'); ?> <?php echo htmlspecialchars($d["reject_reason"]); ?></div>
+                                            <?php endif; ?>
+                                            <div class="doc-actions">
+                                                <a href="document.php?id=<?php echo $d['file_id']; ?>" target="_blank" rel="noopener" class="btn-mini"><i class="fa-regular fa-eye"></i> <?php echo t('docs_view'); ?></a>
+                                                <?php if ($canEditFile): ?>
+                                                    <form method="post" action="<?php echo $self; ?>" class="confirm-form" data-confirm="<?php echo htmlspecialchars(t('docs_delete_confirm')); ?>">
+                                                        <?php echo csrf_field(); ?>
+                                                        <input type="hidden" name="form" value="delete">
+                                                        <input type="hidden" name="file" value="<?php echo $d['file_id']; ?>">
+                                                        <button type="submit" class="btn-mini danger"><i class="fa-regular fa-trash-can"></i> <?php echo t('docs_delete'); ?></button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
+
+                                        <?php if ($canEditFile): ?>
+                                            <form method="post" action="<?php echo $self; ?>" enctype="multipart/form-data" class="upload-form">
+                                                <?php echo csrf_field(); ?>
+                                                <input type="hidden" name="form" value="upload">
+                                                <input type="hidden" name="doc" value="<?php echo $d['id']; ?>">
+                                                <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
+                                                <button type="submit" class="btn-mini"><i class="fa-solid fa-cloud-arrow-up"></i> <?php echo $d["file_id"] ? t('docs_replace') : t('docs_upload'); ?></button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </article>
+                        <?php endforeach; ?>
+                    </div>
+
+                    <p class="hint"><?php echo t('docs_formats'); ?></p>
+                </section>
+            <?php endif; ?>
+
+        </div>
+    </div>
+
+    <?php require __DIR__ . "/../includes/citizen_nav.php"; ?>
+</main>
+
+<script>
+document.querySelectorAll("form.confirm-form").forEach(function (f) {
+    f.addEventListener("submit", function (e) {
+        if (!confirm(f.dataset.confirm)) { e.preventDefault(); }
+    });
+});
+</script>
+
+<?php require __DIR__ . "/../includes/footer.php"; ?>
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    http_response_code(403);
+    exit;
+}
+
+// Ø§Ù„Ù…Ù„Ù ÙŠÙØ¹Ø±Ø¶ Ù„ØµØ§Ø­Ø¨ Ø§Ù„Ù…ÙˆØ¹Ø¯ ÙÙ‚Ø·
+$stmt = $pdo->prepare(
+    "SELECT d.stored_name, d.original_name, d.mime
+     FROM appointment_documents d
+     JOIN appointments a ON a.id = d.appointment_id
+     WHERE d.id = ? AND a.user_id = ?"
+);
+$stmt->execute([(int)($_GET["id"] ?? 0), (int)$_SESSION["user_id"]]);
+$f = $stmt->fetch(PDO::FETCH_ASSOC);
+
+$path = __DIR__ . "/../storage/documents/" . ($f["stored_name"] ?? "");
+if (!$f || !preg_match('/^[a-f0-9]{32}\.(pdf|jpg|png)$/', $f["stored_name"]) || !is_file($path)) {
+    http_response_code(404);
+    exit;
+}
+
+header("Content-Type: " . $f["mime"]);
+header("Content-Length: " . filesize($path));
+header("Content-Disposition: inline; filename*=UTF-8''" . rawurlencode($f["original_name"]));
+header("X-Content-Type-Options: nosniff");
+header("Cache-Control: private, no-store");
+readfile($path);
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\profile.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    header("Location: ../login.php");
+    exit;
+}
+
+$userId  = (int)$_SESSION["user_id"];
+$errInfo = "";
+$errPass = "";
+$saved   = $_GET["saved"] ?? "";
+
+$stmt = $pdo->prepare("SELECT first_name, last_name, birth_cert_number, email, phone, password FROM users WHERE id = ?");
+$stmt->execute([$userId]);
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+if (!$user) {
+    header("Location: ../logout.php");
+    exit;
+}
+
+$phoneVal = $user["phone"];
+$emailVal = $user["email"];
+
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $form = $_POST["form"] ?? "";
+
+    if (!csrf_check()) {
+        if ($form === "password") { $errPass = t('bk_err_csrf'); } else { $errInfo = t('bk_err_csrf'); }
+
+    } elseif ($form === "info") {
+        $phoneVal = trim($_POST["phone"] ?? "");
+        $emailVal = trim($_POST["email"] ?? "");
+        if (!preg_match('/^[0-9+ ]{8,20}$/', $phoneVal)) {
+            $errInfo = t('err_phone');
+        } elseif (!filter_var($emailVal, FILTER_VALIDATE_EMAIL) || strlen($emailVal) > 100) {
+            $errInfo = t('err_email');
+        } else {
+            $stmt = $pdo->prepare("SELECT id FROM users WHERE email = ? AND id <> ?");
+            $stmt->execute([$emailVal, $userId]);
+            if ($stmt->fetch()) {
+                $errInfo = t('err_email_used');
+            } else {
+                try {
+                    $stmt = $pdo->prepare("UPDATE users SET phone = ?, email = ? WHERE id = ?");
+                    $stmt->execute([$phoneVal, $emailVal, $userId]);
+                    header("Location: profile.php?saved=info");
+                    exit;
+                } catch (PDOException $e) {
+                    $errInfo = t('err_server');
+                }
+            }
+        }
+
+    } elseif ($form === "password") {
+        $old  = $_POST["old_password"] ?? "";
+        $new  = $_POST["new_password"] ?? "";
+        $conf = $_POST["confirm_password"] ?? "";
+        if (!password_verify($old, $user["password"])) {
+            $errPass = t('err_old_password');
+        } elseif ($new !== $conf) {
+            $errPass = t('err_password_match');
+        } elseif (strlen($new) < 6) {
+            $errPass = t('err_password_short');
+        } else {
+            try {
+                $stmt = $pdo->prepare("UPDATE users SET password = ? WHERE id = ?");
+                $stmt->execute([password_hash($new, PASSWORD_DEFAULT), $userId]);
+                session_regenerate_id(true);
+                header("Location: profile.php?saved=password");
+                exit;
+            } catch (PDOException $e) {
+                $errPass = t('err_server');
+            }
+        }
+    }
+}
+
+$activePage = 'profile';
+$pageTitle  = "SIGR-SB";
+require __DIR__ . "/../includes/header.php";
+?>
+
+<main class="citizen-layout">
+    <div class="citizen-main">
+        <div class="citizen-content">
+
+            <div class="page-title">
+                <h2><i class="fa-solid fa-user-gear"></i> <?php echo t('my_profile'); ?></h2>
+                <p><?php echo t('profile_hint'); ?></p>
+            </div>
+
+            <div class="profile-grid">
+
+                <section class="form-card">
+                    <h3><?php echo t('personal_info'); ?></h3>
+
+                    <?php if ($saved === 'info'): ?><div class="alert alert-success"><?php echo t('msg_info_saved'); ?></div><?php endif; ?>
+                    <?php if ($errInfo): ?><div class="alert alert-error"><?php echo $errInfo; ?></div><?php endif; ?>
+
+                    <form method="post" action="profile.php">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="form" value="info">
+                        <div class="form-stack">
+
+                            <div class="field">
+                                <label><?php echo t('first_name'); ?></label>
+                                <div class="input-wrap readonly">
+                                    <i class="fa-solid fa-user"></i>
+                                    <input type="text" value="<?php echo htmlspecialchars($user['first_name']); ?>" disabled>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label><?php echo t('last_name'); ?></label>
+                                <div class="input-wrap readonly">
+                                    <i class="fa-solid fa-user"></i>
+                                    <input type="text" value="<?php echo htmlspecialchars($user['last_name']); ?>" disabled>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label><?php echo t('birth_cert'); ?></label>
+                                <div class="input-wrap readonly">
+                                    <i class="fa-solid fa-file-lines"></i>
+                                    <input type="text" value="<?php echo htmlspecialchars($user['birth_cert_number']); ?>" disabled>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label><?php echo t('phone'); ?></label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-phone"></i>
+                                    <input type="text" name="phone" value="<?php echo htmlspecialchars($phoneVal); ?>" maxlength="20" inputmode="tel" required>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label><?php echo t('email'); ?></label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-envelope"></i>
+                                    <input type="email" name="email" value="<?php echo htmlspecialchars($emailVal); ?>" maxlength="100" required>
+                                </div>
+                            </div>
+
+                        </div>
+                        <button type="submit" class="btn"><i class="fa-solid fa-floppy-disk"></i> <?php echo t('save_changes'); ?></button>
+                    </form>
+                </section>
+
+                <section class="form-card">
+                    <h3><?php echo t('change_password'); ?></h3>
+
+                    <?php if ($saved === 'password'): ?><div class="alert alert-success"><?php echo t('msg_pass_saved'); ?></div><?php endif; ?>
+                    <?php if ($errPass): ?><div class="alert alert-error"><?php echo $errPass; ?></div><?php endif; ?>
+
+                    <form method="post" action="profile.php">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="form" value="password">
+                        <div class="form-stack">
+
+                            <div class="field">
+                                <label><?php echo t('current_password'); ?></label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-lock"></i>
+                                    <input type="password" name="old_password" autocomplete="current-password" required>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label><?php echo t('new_password'); ?></label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-key"></i>
+                                    <input type="password" name="new_password" autocomplete="new-password" required>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label><?php echo t('confirm_new_password'); ?></label>
+                                <div class="input-wrap">
+                                    <i class="fa-solid fa-key"></i>
+                                    <input type="password" name="confirm_password" autocomplete="new-password" required>
+                                </div>
+                            </div>
+
+                        </div>
+                        <button type="submit" class="btn"><i class="fa-solid fa-floppy-disk"></i> <?php echo t('save_changes'); ?></button>
+                    </form>
+                </section>
+
+            </div>
+        </div>
+    </div>
+
+    <?php require __DIR__ . "/../includes/citizen_nav.php"; ?>
+</main>
+
+<?php require __DIR__ . "/../includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\slots.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+date_default_timezone_set('Africa/Algiers');
+header('Content-Type: application/json; charset=utf-8');
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    http_response_code(403);
+    echo json_encode(["error" => "auth"]);
+    exit;
+}
+
+$service = (int)($_GET["service"] ?? 0);
+$muni    = (int)($_GET["municipality"] ?? 0);
+$date    = $_GET["date"] ?? "";
+
+$d = DateTime::createFromFormat("Y-m-d", $date);
+if (!$d || $d->format("Y-m-d") !== $date) {
+    echo json_encode(["slots" => []]);
+    exit;
+}
+
+$dow = (int)$d->format("w"); // Ø§Ù„Ø¬Ù…Ø¹Ø©=5 Ø§Ù„Ø³Ø¨Øª=6
+$minDate = date("Y-m-d", strtotime("+1 day"));
+$maxDate = date("Y-m-d", strtotime("+60 days"));
+if ($dow === 5 || $dow === 6 || $date < $minDate || $date > $maxDate) {
+    echo json_encode(["slots" => []]);
+    exit;
+}
+
+$stmt = $pdo->prepare("SELECT staff_count FROM service_capacity WHERE municipality_id = ? AND service_id = ?");
+$stmt->execute([$muni, $service]);
+$staff = (int)$stmt->fetchColumn();
+
+$taken = [];
+$stmt = $pdo->prepare(
+    "SELECT appt_time, COUNT(*) AS c FROM appointments
+     WHERE service_id = ? AND municipality_id = ? AND appt_date = ? AND status <> 'cancelled'
+     GROUP BY appt_time"
+);
+$stmt->execute([$service, $muni, $date]);
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    $taken[substr($row["appt_time"], 0, 5)] = (int)$row["c"];
+}
+
+// 08:00-12:00 Ùˆ 14:00-16:00 ÙƒÙ„ 10 Ø¯Ù‚Ø§Ø¦Ù‚
+$ranges = [[8 * 60, 12 * 60], [14 * 60, 16 * 60]];
+$slots = [];
+foreach ($ranges as [$from, $to]) {
+    for ($m = $from; $m < $to; $m += 10) {
+        $time = sprintf("%02d:%02d", intdiv($m, 60), $m % 60);
+        $left = max(0, $staff - ($taken[$time] ?? 0));
+        $slots[] = ["time" => $time, "left" => $left];
+    }
+}
+
+echo json_encode(["slots" => $slots]);
+n`n
+C:\xampp\htdocs\sigr-sb\citizen\ticket.phpn`phpn
+<?php
+require_once __DIR__ . "/../includes/lang.php";
+require __DIR__ . "/../config/database.php";
+date_default_timezone_set('Africa/Algiers');
+
+if (!isset($_SESSION["user_id"]) || $_SESSION["role"] !== "citizen") {
+    header("Location: ../login.php");
+    exit;
+}
+
+$id  = (int)($_GET["id"] ?? 0);
+$col = "name_" . $currentLang;
+$stmt = $pdo->prepare(
+    "SELECT a.id, a.appt_date, a.appt_time, a.status, a.created_at,
+            s.$col AS service_name, m.$col AS wilaya_name, m.id AS wilaya_id,
+            u.first_name, u.last_name, u.birth_cert_number
+     FROM appointments a
+     JOIN services s ON s.id = a.service_id
+     JOIN municipalities m ON m.id = a.municipality_id
+     JOIN users u ON u.id = a.user_id
+     WHERE a.id = ? AND a.user_id = ?"
+);
+$stmt->execute([$id, $_SESSION["user_id"]]);
+$a = $stmt->fetch(PDO::FETCH_ASSOC);
+
+if (!$a) {
+    header("Location: dashboard.php");
+    exit;
+}
+
+$months = t('months');
+$days   = t('days_full');
+$ts     = strtotime($a["appt_date"]);
+$start  = strtotime($a["appt_time"]);
+$ref    = sprintf("RDV-%s-%05d", date("Y", strtotime($a["created_at"])), $a["id"]);
+$isNew  = isset($_GET["new"]);
+
+$activePage = 'appointments';
+$pageTitle  = "SIGR-SB";
+require __DIR__ . "/../includes/header.php";
+?>
+
+<main class="citizen-layout">
+    <div class="citizen-main">
+        <div class="citizen-content">
+
+            <?php if ($isNew): ?>
+                <div class="alert alert-success"><?php echo t('ticket_success'); ?></div>
+            <?php endif; ?>
+
+            <div class="ticket">
+                <div class="ticket-head">
+                    <div>
+                        <span><?php echo t('ticket_title'); ?></span>
+                        <strong>SIGR-SB</strong>
+                    </div>
+                    <div class="ticket-ref">
+                        <span><?php echo t('ticket_ref'); ?></span>
+                        <strong class="ltr"><?php echo $ref; ?></strong>
+                    </div>
+                </div>
+
+                <div class="ticket-body">
+                    <div class="date-box">
+                        <span><?php echo $days[(int)date("w", $ts)]; ?></span>
+                        <strong><?php echo date("j", $ts); ?></strong>
+                        <small><?php echo $months[(int)date("n", $ts) - 1] . " " . date("Y", $ts); ?></small>
+                    </div>
+
+                    <ul class="ticket-list">
+                        <li>
+                            <span><?php echo t('wilaya_label'); ?></span>
+                            <strong><?php echo sprintf('%02d', $a['wilaya_id']) . ' - ' . htmlspecialchars($a['wilaya_name']); ?></strong>
+                        </li>
+                        <li>
+                            <span><?php echo t('service_label'); ?></span>
+                            <strong><?php echo htmlspecialchars($a['service_name']); ?></strong>
+                        </li>
+                        <li>
+                            <span><?php echo t('time_label'); ?></span>
+                            <strong class="ltr"><?php echo date("H:i", $start) . " - " . date("H:i", $start + 600); ?></strong>
+                        </li>
+                        <li>
+                            <span><?php echo t('status_label'); ?></span>
+                            <strong><span class="badge badge-<?php echo $a['status']; ?>"><?php echo t('status_' . $a['status']); ?></span></strong>
+                        </li>
+                        <li>
+                            <span><?php echo t('ticket_citizen'); ?></span>
+                            <strong><?php echo htmlspecialchars($a['first_name'] . ' ' . $a['last_name']); ?></strong>
+                        </li>
+                        <li>
+                            <span><?php echo t('birth_cert'); ?></span>
+                            <strong class="ltr"><?php echo htmlspecialchars($a['birth_cert_number']); ?></strong>
+                        </li>
+                    </ul>
+                </div>
+
+                <p class="ticket-note"><i class="fa-solid fa-circle-info"></i> <?php echo t('time_note'); ?></p>
+            </div>
+
+            <div class="ticket-actions">
+                                <a href="documents.php?id=<?php echo $a['id']; ?>" class="btn btn-small">
+                    <i class="fa-solid fa-folder-open"></i> <?php echo t('docs_button'); ?>
+                </a>
+                <button type="button" class="btn btn-small" onclick="window.print()">
+                    <i class="fa-solid fa-print"></i> <?php echo t('print_ticket'); ?>
+                </button>
+                <a href="dashboard.php" class="btn btn-outline btn-small">
+                    <i class="fa-solid fa-house"></i> <?php echo t('nav_home'); ?>
+                </a>
+            </div>
+
+        </div>
+    </div>
+
+    <?php require __DIR__ . "/../includes/citizen_nav.php"; ?>
+</main>
+
+<?php require __DIR__ . "/../includes/footer.php"; ?>
+n`n
+C:\xampp\htdocs\sigr-sb\config\database.phpn`phpn
+<?php
+$host = "localhost";
+$dbname = "sigr_sb";
+$username = "root";
+$password = "";
+
+try {
+    $pdo = new PDO(
+        "mysql:host=$host;dbname=$dbname;charset=utf8mb4",
+        $username,
+        $password
+    );
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+} catch (PDOException $e) {
+    die("Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª");
+}
+?>
+n`n
+C:\xampp\htdocs\sigr-sb\includes\citizen_nav.phpn`phpn
+<?php
+$activePage = isset($activePage) ? $activePage : 'home';
+$navItems = [
+    ['home',         'dashboard.php',    'fa-house',          'nav_home'],
+    ['book',         'book.php',         'fa-calendar-plus',  'book_appointment'],
+    ['appointments', 'appointments.php', 'fa-calendar-check', 'my_appointments'],
+    ['profile',      'profile.php',      'fa-user-gear',      'my_profile'],
+];
+?>
+<aside class="citizen-side">
+
+    <div class="side-profile">
+        <div class="side-avatar"><i class="fa-solid fa-user"></i></div>
+        <div class="side-who">
+            <strong><?php echo htmlspecialchars($_SESSION["user_name"]); ?></strong>
+            <span><?php echo t('citizen_account'); ?></span>
+        </div>
+    </div>
+
+    <nav class="side-nav" aria-label="<?php echo t('citizen_space'); ?>">
+        <?php foreach ($navItems as $item): ?>
+            <a href="<?php echo $item[1]; ?>" class="side-link"<?php echo $activePage === $item[0] ? ' aria-current="page"' : ''; ?>>
+                <i class="fa-solid <?php echo $item[2]; ?>"></i> <?php echo t($item[3]); ?>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+
+    <a href="../logout.php" class="side-logout">
+        <i class="fa-solid fa-right-from-bracket"></i> <?php echo t('logout'); ?>
+    </a>
+
+</aside>
+n`n
+C:\xampp\htdocs\sigr-sb\includes\footer.phpn`phpn
+<footer class="site-footer">
+    <div class="footer-inner">
+        <div class="footer-item">
+            <i class="fa-solid fa-headset"></i>
+            <div>
+                <strong><?php echo t('help_center'); ?></strong>
+                <span class="ltr">3030</span>
+            </div>
+        </div>
+        <div class="footer-item">
+            <i class="fa-solid fa-shield-halved"></i>
+            <div>
+                <strong><?php echo t('data_security'); ?></strong>
+                <span><?php echo t('data_security_sub'); ?></span>
+            </div>
+        </div>
+        <div class="footer-item">
+            <i class="fa-regular fa-clock"></i>
+            <div>
+                <strong><?php echo t('work_hours'); ?></strong>
+                <span><?php echo t('reception_days'); ?><br><?php echo t('reception_hours'); ?></span>
+            </div>
+        </div>
+    </div>
+    <div class="footer-bottom">
+        <div class="footer-bottom-inner">
+            <span>Â© <?php echo date('Y'); ?> SIGR-SB â€” <?php echo t('rights'); ?></span>
+            <span><?php echo t('together'); ?></span>
+        </div>
+    </div>
+</footer>
+
+<script>
+document.querySelectorAll('.text-size button').forEach(function (b) {
+    b.addEventListener('click', function () {
+        var s = b.getAttribute('data-size');
+        document.documentElement.style.fontSize = s + '%';
+        try { localStorage.setItem('sigr_fs', s); } catch (e) {}
+    });
+});
+</script>
+</body>
+</html>
+n`n
+C:\xampp\htdocs\sigr-sb\includes\header.phpn`phpn
+<?php
+require_once __DIR__ . '/lang.php';
+$base = '/sigr-sb';
+
+// Ø±ÙˆØ§Ø¨Ø· ØªØ¨Ø¯ÙŠÙ„ Ø§Ù„Ù„ØºØ© ØªØ­Ø§ÙØ¸ Ø¹Ù„Ù‰ Ø¨Ø§Ù‚ÙŠ Ø¨Ø§Ø±Ø§Ù…ØªØ±Ø§Øª Ø§Ù„ØµÙØ­Ø© (Ù…Ø«Ù„ Ø±Ù‚Ù… Ø§Ù„ØªØ°ÙƒØ±Ø©)
+if (!function_exists('lang_url')) {
+    function lang_url($code) {
+        $q = $_GET;
+        $q['lang'] = $code;
+        return '?' . htmlspecialchars(http_build_query($q));
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="<?php echo $currentLang; ?>" dir="<?php echo $dir; ?>">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0f6b46">
+    <title><?php echo isset($pageTitle) ? $pageTitle : "SIGR-SB"; ?> - SIGR-SB</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%230f6b46'/%3E%3Ctext x='32' y='43' font-size='32' font-family='Arial' font-weight='700' text-anchor='middle' fill='white'%3ES%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="<?php echo $base; ?>/assets/css/style.css">
+    <script>try { var fs = localStorage.getItem('sigr_fs'); if (fs) { document.documentElement.style.fontSize = fs + '%'; } } catch (e) {}</script>
+</head>
+<body>
+<a class="skip-link" href="#content"><?php echo t('skip_to_content'); ?></a>
+
+<div class="topbar">
+    <div class="topbar-inner">
+        <div class="topbar-gov"><i class="fa-solid fa-landmark"></i> <?php echo t('republic'); ?></div>
+        <div class="text-size" role="group" aria-label="<?php echo t('text_size'); ?>">
+            <button type="button" data-size="90" aria-label="<?php echo t('text_smaller'); ?>">A-</button>
+            <button type="button" data-size="100" aria-label="<?php echo t('text_normal'); ?>">A</button>
+            <button type="button" data-size="115" aria-label="<?php echo t('text_larger'); ?>">A+</button>
+        </div>
+    </div>
+</div>
+<div class="flag-stripe"></div>
+
+<header class="site-header">
+    <div class="header-inner">
+        <a href="<?php echo $base; ?>/" class="header-logo" aria-label="SIGR-SB">
+            <span class="logo-icon"><i class="fa-solid fa-fingerprint"></i></span>
+            <span class="logo-text">
+                <strong>SIGR-SB</strong>
+                <span><?php echo t('site_tagline'); ?></span>
+            </span>
+        </a>
+
+        <div class="lang-switch" role="group" aria-label="Langue / Ø§Ù„Ù„ØºØ©">
+            <a href="<?php echo lang_url('ar'); ?>" lang="ar" hreflang="ar"<?php echo $currentLang === 'ar' ? ' aria-current="true"' : ''; ?>>Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©</a>
+            <a href="<?php echo lang_url('fr'); ?>" lang="fr" hreflang="fr"<?php echo $currentLang === 'fr' ? ' aria-current="true"' : ''; ?>>FranÃ§ais</a>
+        </div>
+    </div>
+</header>
+<span id="content"></span>
+n`n
+C:\xampp\htdocs\sigr-sb\includes\lang.phpn`phpn
+<?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+$allowedLangs = ['ar', 'fr'];
+
+if (isset($_GET['lang']) && in_array($_GET['lang'], $allowedLangs)) {
+    $_SESSION['lang'] = $_GET['lang'];
+}
+
+$currentLang = isset($_SESSION['lang']) ? $_SESSION['lang'] : 'ar';
+$translations = require __DIR__ . '/../lang/' . $currentLang . '.php';
+$dir = ($currentLang === 'ar') ? 'rtl' : 'ltr';
+
+function t($key) {
+    global $translations;
+    return isset($translations[$key]) ? $translations[$key] : $key;
+}
+
+// Ø­Ù…Ø§ÙŠØ© Ø§Ù„Ù†Ù…Ø§Ø°Ø¬ Ù…Ù† Ø§Ù„Ø·Ù„Ø¨Ø§Øª Ø§Ù„Ù…Ø²ÙˆÙŽÙ‘Ø±Ø©
+function csrf_token() {
+    if (empty($_SESSION['csrf'])) {
+        $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf'];
+}
+function csrf_field() {
+    return '<input type="hidden" name="csrf" value="' . csrf_token() . '">';
+}
+function csrf_check() {
+    return isset($_POST['csrf'], $_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $_POST['csrf']);
+}
+?>
+n`n
+C:\xampp\htdocs\sigr-sb\lang\ar.phpn`phpn
+<?php
+return [
+    'site_tagline'      => 'Ù†Ø¸Ø§Ù… Ø°ÙƒÙŠ Ù„Ø¥Ø¯Ø§Ø±Ø© Ù…ÙˆØ§Ø¹ÙŠØ¯ Ø§Ù„Ø¨ÙŠÙˆÙ…ØªØ±ÙŠØ©',
+    'republic'          => 'Ø§Ù„Ø¬Ù…Ù‡ÙˆØ±ÙŠØ© Ø§Ù„Ø¬Ø²Ø§Ø¦Ø±ÙŠØ© Ø§Ù„Ø¯ÙŠÙ…Ù‚Ø±Ø§Ø·ÙŠØ© Ø§Ù„Ø´Ø¹Ø¨ÙŠØ©',
+    'lang_ar'           => 'Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©',
+    'lang_fr'           => 'FranÃ§ais',
+
+    'page_register'     => 'Ø¥Ù†Ø´Ø§Ø¡ Ø­Ø³Ø§Ø¨',
+    'register_title'    => 'Ø¥Ù†Ø´Ø§Ø¡ Ø­Ø³Ø§Ø¨ Ø¬Ø¯ÙŠØ¯',
+    'register_subtitle' => 'ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ Ù…Ø¹Ù„ÙˆÙ…Ø§ØªÙƒ Ø¨Ø¯Ù‚Ø© Ù„ØªØªÙ…ÙƒÙ† Ù…Ù† Ø§Ù„Ø§Ø³ØªÙØ§Ø¯Ø© Ù…Ù† Ø®Ø¯Ù…Ø§Øª Ø§Ù„Ù…Ù†ØµØ©',
+    'first_name'        => 'Ø§Ù„Ø§Ø³Ù…',
+    'first_name_ph'     => 'Ø£Ø¯Ø®Ù„ Ø§Ø³Ù…Ùƒ',
+    'last_name'         => 'Ø§Ù„Ù„Ù‚Ø¨',
+    'last_name_ph'      => 'Ø£Ø¯Ø®Ù„ Ù„Ù‚Ø¨Ùƒ',
+    'phone'             => 'Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ',
+    'phone_ph'          => 'Ø£Ø¯Ø®Ù„ Ø±Ù‚Ù… Ù‡Ø§ØªÙÙƒ',
+    'email'             => 'Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ',
+    'email_ph'          => 'Ø£Ø¯Ø®Ù„ Ø¨Ø±ÙŠØ¯Ùƒ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ',
+    'birth_cert'        => 'Ø±Ù‚Ù… Ø´Ù‡Ø§Ø¯Ø© Ø§Ù„Ù…ÙŠÙ„Ø§Ø¯',
+    'birth_cert_ph'     => 'Ø£Ø¯Ø®Ù„ Ø±Ù‚Ù… Ø´Ù‡Ø§Ø¯Ø© Ø§Ù„Ù…ÙŠÙ„Ø§Ø¯ (5 Ø£Ø±Ù‚Ø§Ù…)',
+    'birth_cert_title'  => 'ÙŠØ¬Ø¨ Ø¥Ø¯Ø®Ø§Ù„ 5 Ø£Ø±Ù‚Ø§Ù… ÙÙ‚Ø·',
+    'password'          => 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±',
+    'password_ph'       => 'Ø£Ø¯Ø®Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±',
+    'password_confirm'  => 'ØªØ£ÙƒÙŠØ¯ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±',
+    'password_confirm_ph' => 'Ø£Ø¹Ø¯ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±',
+    'terms'             => 'Ø£ÙˆØ§ÙÙ‚ Ø¹Ù„Ù‰ Ø§Ù„Ø´Ø±ÙˆØ· ÙˆØ§Ù„Ø£Ø­ÙƒØ§Ù… ÙˆØ³ÙŠØ§Ø³Ø© Ø§Ù„Ø®ØµÙˆØµÙŠØ©',
+    'register_btn'      => 'ØªØ³Ø¬ÙŠÙ„',
+    'or'                => 'Ø£Ùˆ',
+    'have_account'      => 'Ù„Ø¯ÙŠÙƒ Ø­Ø³Ø§Ø¨ Ø¨Ø§Ù„ÙØ¹Ù„ØŸ ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„',
+
+    'hero_title'        => 'Ù…Ù†ØµØ© Ø±Ø³Ù…ÙŠØ© Ù„ØªØ³ÙŠÙŠØ± Ù…ÙˆØ§Ø¹ÙŠØ¯<br>Ø§Ù„Ø®Ø¯Ù…Ø§Øª Ø§Ù„Ø¨ÙŠÙˆÙ…ØªØ±ÙŠØ©',
+    'hero_sub'          => 'Ø®Ø¯Ù…Ø§Øª Ø£Ù‚Ø±Ø¨ .. Ø¥Ø¯Ø§Ø±Ø© Ø£Ø³Ù‡Ù„',
+    'passport'          => 'Ø¬ÙˆØ§Ø² Ø§Ù„Ø³ÙØ± Ø§Ù„Ø¨ÙŠÙˆÙ…ØªØ±ÙŠ',
+    'passport_sub'      => 'Ø¥ØµØ¯Ø§Ø± ÙˆØªØ¬Ø¯ÙŠØ¯ Ø§Ù„Ø¬ÙˆØ§Ø²',
+    'id_card'           => 'Ø¨Ø·Ø§Ù‚Ø© Ø§Ù„ØªØ¹Ø±ÙŠÙ Ø§Ù„ÙˆØ·Ù†ÙŠØ©',
+    'id_card_sub'       => 'Ø¥ØµØ¯Ø§Ø± ÙˆØªØ¬Ø¯ÙŠØ¯ Ø§Ù„Ø¨Ø·Ø§Ù‚Ø©',
+    'license'           => 'Ø±Ø®ØµØ© Ø§Ù„Ø³ÙŠØ§Ù‚Ø©',
+    'license_sub'       => 'Ø¥ØµØ¯Ø§Ø± ÙˆØªØ¬Ø¯ÙŠØ¯ Ø§Ù„Ø±Ø®ØµØ©',
+
+    'help_center'       => 'Ù…Ø±ÙƒØ² Ø§Ù„Ù…Ø³Ø§Ø¹Ø¯Ø©',
+    'data_security'     => 'Ø£Ù…Ù† Ø¨ÙŠØ§Ù†Ø§ØªÙƒ',
+    'data_security_sub' => 'Ù…Ø¹Ø·ÙŠØ§ØªÙƒ Ù…Ø­Ù…ÙŠØ© ÙˆØ¢Ù…Ù†Ø©',
+    'work_hours'        => 'Ø£ÙˆÙ‚Ø§Øª Ø§Ù„Ø¹Ù…Ù„',
+    'work_hours_sub'    => 'Ø§Ù„Ø£Ø­Ø¯ - Ø§Ù„Ø®Ù…ÙŠØ³: 08:00 - 16:00',
+        'together'          => 'Ù…Ø¹Ø§Ù‹ Ù…Ù† Ø£Ø¬Ù„ Ø®Ø¯Ù…Ø© Ø¹Ù…ÙˆÙ…ÙŠØ© Ø£ÙØ¶Ù„',
+
+    'err_password_match' => 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ÙˆØªØ£ÙƒÙŠØ¯Ù‡Ø§ ØºÙŠØ± Ù…ØªØ·Ø§Ø¨Ù‚ØªÙŠÙ†',
+    'err_password_short' => 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ÙŠØ¬Ø¨ Ø£Ù„Ø§ ØªÙ‚Ù„ Ø¹Ù† 6 Ø£Ø­Ø±Ù',
+    'err_birth_cert'     => 'Ø±Ù‚Ù… Ø´Ù‡Ø§Ø¯Ø© Ø§Ù„Ù…ÙŠÙ„Ø§Ø¯ ÙŠØ¬Ø¨ Ø£Ù† ÙŠØªÙƒÙˆÙ† Ù…Ù† 5 Ø£Ø±Ù‚Ø§Ù…',
+    'err_exists'         => 'Ø±Ù‚Ù… Ø§Ù„Ù…ÙŠÙ„Ø§Ø¯ Ø£Ùˆ Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ Ù…Ø³Ø¬Ù„ Ù…Ø³Ø¨Ù‚Ø§Ù‹',
+    'err_server'         => 'Ø­Ø¯Ø« Ø®Ø·Ø£ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù„Ø§Ø­Ù‚Ø§Ù‹',
+        'success_register'   => 'ØªÙ… Ø¥Ù†Ø´Ø§Ø¡ Ø­Ø³Ø§Ø¨Ùƒ Ø¨Ù†Ø¬Ø§Ø­ âœ…',
+
+    'login_title'        => 'ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø¯Ø®ÙˆÙ„',
+    'login_subtitle'     => 'Ø£Ø¯Ø®Ù„ Ø±Ù‚Ù… Ø§Ù„Ù…ÙŠÙ„Ø§Ø¯ ÙˆÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ù„Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ø­Ø³Ø§Ø¨Ùƒ',
+    'login_btn'          => 'Ø¯Ø®ÙˆÙ„',
+    'no_account'         => 'Ù„ÙŠØ³ Ù„Ø¯ÙŠÙƒ Ø­Ø³Ø§Ø¨ØŸ Ø¥Ù†Ø´Ø§Ø¡ Ø­Ø³Ø§Ø¨ Ø¬Ø¯ÙŠØ¯',
+    'err_login'          => 'Ø±Ù‚Ù… Ø§Ù„Ù…ÙŠÙ„Ø§Ø¯ Ø£Ùˆ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± ØºÙŠØ± ØµØ­ÙŠØ­Ø©',
+       'logout'             => 'ØªØ³Ø¬ÙŠÙ„ Ø§Ù„Ø®Ø±ÙˆØ¬',
+
+    'welcome'            => 'Ù…Ø±Ø­Ø¨Ø§Ù‹ØŒ',
+    'citizen_space'      => 'ÙØ¶Ø§Ø¡ Ø§Ù„Ù…ÙˆØ§Ø·Ù†',
+    'book_appointment'   => 'Ø­Ø¬Ø² Ù…ÙˆØ¹Ø¯',
+    'my_appointments'    => 'Ù…ÙˆØ§Ø¹ÙŠØ¯ÙŠ',
+    'my_profile'         => 'Ù…Ù„ÙÙŠ Ø§Ù„Ø´Ø®ØµÙŠ',
+       'soon'               => 'Ù‚Ø±ÙŠØ¨Ø§Ù‹',
+
+    'book_subtitle'      => 'Ø§Ø®ØªØ§Ø±ÙŠ Ø§Ù„Ø®Ø¯Ù…Ø© ÙˆØ§Ù„Ø¨Ù„Ø¯ÙŠØ© Ø«Ù… Ø§Ù„ÙŠÙˆÙ… ÙˆØ§Ù„ÙˆÙ‚Øª Ø§Ù„Ù…Ù†Ø§Ø³Ø¨',
+    'choose_service'     => 'Ø§Ø®ØªØ± Ø§Ù„Ø®Ø¯Ù…Ø©',
+    'choose_municipality'=> 'Ø§Ø®ØªØ± Ø§Ù„Ø¨Ù„Ø¯ÙŠØ©',
+    'choose_date'        => 'Ø§Ø®ØªØ± Ø§Ù„ÙŠÙˆÙ…',
+    'choose_time'        => 'Ø§Ø®ØªØ± Ø§Ù„ÙˆÙ‚Øª',
+    'pick_first'         => 'Ø§Ø®ØªØ± Ø§Ù„Ø®Ø¯Ù…Ø© ÙˆØ§Ù„Ø¨Ù„Ø¯ÙŠØ© Ø£ÙˆÙ„Ø§Ù‹',
+    'time_note'          => 'ÙŠÙØ³ØªØ­Ø³Ù† Ø§Ù„Ø­Ø¶ÙˆØ± Ù‚Ø¨Ù„ Ù…ÙˆØ¹Ø¯Ùƒ Ø¨Ù€ 20 Ø¯Ù‚ÙŠÙ‚Ø©.',
+    'no_slots'           => 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ø£ÙˆÙ‚Ø§Øª Ù…ØªØ§Ø­Ø© ÙÙŠ Ù‡Ø°Ø§ Ø§Ù„ÙŠÙˆÙ…',
+    'slot_full'          => 'Ù…ÙƒØªÙ…Ù„',
+    'morning'            => 'Ø§Ù„ÙØªØ±Ø© Ø§Ù„ØµØ¨Ø§Ø­ÙŠØ©',
+    'afternoon'          => 'Ø§Ù„ÙØªØ±Ø© Ø§Ù„Ù…Ø³Ø§Ø¦ÙŠØ©',
+    'confirm_booking'    => 'ØªØ£ÙƒÙŠØ¯ Ø§Ù„Ø­Ø¬Ø²',
+    'back'               => 'Ø±Ø¬ÙˆØ¹',
+       'your_choice'        => 'Ø§Ø®ØªÙŠØ§Ø±Ùƒ:',
+
+    'citizen_welcome'    => 'Ù…Ø±Ø­Ø¨Ø§Ù‹ Ø¨Ùƒ ÙÙŠ ÙØ¶Ø§Ø¡ Ø§Ù„Ù…ÙˆØ§Ø·Ù†',
+    'citizen_tagline'    => 'Ù…Ø¹Ø§Ù‹ Ù†Ø­Ùˆ Ø®Ø¯Ù…Ø§Øª Ø¥Ø¯Ø§Ø±ÙŠØ© Ø¹ØµØ±ÙŠØ© ÙˆÙØ¹Ø§Ù„Ø©',
+    'citizen_account'    => 'Ø­Ø³Ø§Ø¨ Ù…ÙˆØ§Ø·Ù†',
+    'nav_home'           => 'Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠØ©',
+    'soon_tag'           => 'Ù‚Ø±ÙŠØ¨Ø§Ù‹',
+    'next_appointment'   => 'Ù…ÙˆØ¹Ø¯Ùƒ Ø§Ù„Ù‚Ø§Ø¯Ù…',
+    'no_next'            => 'Ù„Ø§ ÙŠÙˆØ¬Ø¯ Ù…ÙˆØ¹Ø¯ Ù‚Ø§Ø¯Ù…. Ù„Ø­Ø¬Ø² Ù…ÙˆØ¹Ø¯ØŒ Ø§Ø®ØªØ± Â«Ø­Ø¬Ø² Ù…ÙˆØ¹Ø¯Â» Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø¬Ø§Ù†Ø¨ÙŠØ©.',
+    'service_label'      => 'Ø§Ù„Ø®Ø¯Ù…Ø©',
+    'municipality_label' => 'Ø§Ù„Ø¨Ù„Ø¯ÙŠØ©',
+    'time_label'         => 'Ø§Ù„ÙˆÙ‚Øª',
+    'reception_info'     => 'Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ø§Ù„Ø§Ø³ØªÙ‚Ø¨Ø§Ù„',
+    'reception_days'     => 'Ù…Ù† Ø§Ù„Ø£Ø­Ø¯ Ø¥Ù„Ù‰ Ø§Ù„Ø®Ù…ÙŠØ³',
+    'reception_hours'    => 'Ù…Ù† 08:00 Ø¥Ù„Ù‰ 12:00 Ø«Ù… Ù…Ù† 14:00 Ø¥Ù„Ù‰ 16:00',
+    'appt_duration'      => 'Ù…Ø¯Ø© Ø§Ù„Ù…ÙˆØ¹Ø¯ Ø­ÙˆØ§Ù„ÙŠ 10 Ø¯Ù‚Ø§Ø¦Ù‚',
+    'months'             => ['Ø¬Ø§Ù†ÙÙŠ', 'ÙÙŠÙØ±ÙŠ', 'Ù…Ø§Ø±Ø³', 'Ø£ÙØ±ÙŠÙ„', 'Ù…Ø§ÙŠ', 'Ø¬ÙˆØ§Ù†', 'Ø¬ÙˆÙŠÙ„ÙŠØ©', 'Ø£ÙˆØª', 'Ø³Ø¨ØªÙ…Ø¨Ø±', 'Ø£ÙƒØªÙˆØ¨Ø±', 'Ù†ÙˆÙÙ…Ø¨Ø±', 'Ø¯ÙŠØ³Ù…Ø¨Ø±'],
+    'days_full'          => ['Ø§Ù„Ø£Ø­Ø¯', 'Ø§Ù„Ø¥Ø«Ù†ÙŠÙ†', 'Ø§Ù„Ø«Ù„Ø§Ø«Ø§Ø¡', 'Ø§Ù„Ø£Ø±Ø¨Ø¹Ø§Ø¡', 'Ø§Ù„Ø®Ù…ÙŠØ³', 'Ø§Ù„Ø¬Ù…Ø¹Ø©', 'Ø§Ù„Ø³Ø¨Øª'],
+    'choose_wilaya'      => 'Ø§Ø®ØªØ± Ø§Ù„ÙˆÙ„Ø§ÙŠØ©',
+    'wilaya_label'       => 'Ø§Ù„ÙˆÙ„Ø§ÙŠØ©',
+    'book_title'         => 'Ø§Ø®ØªÙŠØ§Ø± Ø§Ù„Ø®Ø¯Ù…Ø© ÙˆØ§Ù„Ù…ÙˆØ¹Ø¯',
+    'book_hint'          => 'Ø§Ø®ØªØ± Ø§Ù„Ø®Ø¯Ù…Ø© ÙˆØ§Ù„ÙˆÙ„Ø§ÙŠØ©ØŒ Ø«Ù… Ø§Ù„ÙŠÙˆÙ… ÙˆØ§Ù„ÙˆÙ‚Øª Ø§Ù„Ù…Ù†Ø§Ø³Ø¨',
+    'pick_first_w'       => 'Ø§Ø®ØªØ± Ø§Ù„Ø®Ø¯Ù…Ø© ÙˆØ§Ù„ÙˆÙ„Ø§ÙŠØ© Ø£ÙˆÙ„Ø§Ù‹',
+    'pick_date'          => 'Ø§Ø®ØªØ± ÙŠÙˆÙ…Ø§Ù‹ Ù…Ù† Ø§Ù„Ø±Ø²Ù†Ø§Ù…Ø©',
+    'slot_hint'          => 'Ù…Ø¯Ø© ÙƒÙ„ Ù…ÙˆØ¹Ø¯ 10 Ø¯Ù‚Ø§Ø¦Ù‚',
+    'book_flow'          => 'Ø§Ø®ØªØ± Ø§Ù„ÙˆÙ„Ø§ÙŠØ© Ø«Ù… Ø§Ù„Ø®Ø¯Ù…Ø©ØŒ ÙˆØ¨Ø¹Ø¯Ù‡Ø§ Ø§Ù„ÙŠÙˆÙ… ÙˆØ§Ù„ÙˆÙ‚Øª. Ù„ÙƒÙ„ ÙˆÙ„Ø§ÙŠØ© ÙˆÙ„ÙƒÙ„ Ø®Ø¯Ù…Ø© Ø£ÙˆÙ‚Ø§ØªÙ‡Ø§ Ø§Ù„Ø®Ø§ØµØ©.',
+    'need_wilaya'        => 'Ø§Ø®ØªØ± Ø§Ù„ÙˆÙ„Ø§ÙŠØ© Ø£ÙˆÙ„Ø§Ù‹',
+    'need_service'       => 'Ø§Ø®ØªØ± Ø§Ù„Ø®Ø¯Ù…Ø© Ù„Ø¹Ø±Ø¶ Ø§Ù„Ø£ÙˆÙ‚Ø§Øª',
+    'booking_failed_title' => 'ØªØ¹Ø°Ù‘Ø± ØªØ£ÙƒÙŠØ¯ Ø§Ù„Ø­Ø¬Ø²',
+    'back_to_booking'    => 'Ø§Ù„Ø¹ÙˆØ¯Ø© Ø¥Ù„Ù‰ Ø§Ù„Ø­Ø¬Ø²',
+    'bk_err_invalid'     => 'Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø­Ø¬Ø² ØºÙŠØ± ØµØ­ÙŠØ­Ø©ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ù† Ø¬Ø¯ÙŠØ¯',
+    'bk_err_unavailable' => 'Ù‡Ø°Ù‡ Ø§Ù„Ø®Ø¯Ù…Ø© ØºÙŠØ± Ù…ØªØ§Ø­Ø© Ø­Ø§Ù„ÙŠØ§Ù‹ ÙÙŠ Ø§Ù„ÙˆÙ„Ø§ÙŠØ© Ø§Ù„Ù…Ø®ØªØ§Ø±Ø©',
+    'bk_err_taken'       => 'Ø§ÙƒØªÙ…Ù„ Ù‡Ø°Ø§ Ø§Ù„ÙˆÙ‚Øª Ù‚Ø¨Ù„ Ù„Ø­Ø¸Ø§ØªØŒ ÙŠØ±Ø¬Ù‰ Ø§Ø®ØªÙŠØ§Ø± ÙˆÙ‚Øª Ø¢Ø®Ø±',
+    'bk_err_same_service'=> 'Ù„Ø¯ÙŠÙƒ Ù…ÙˆØ¹Ø¯ Ù‚Ø§Ø¦Ù… Ù„Ù‡Ø°Ù‡ Ø§Ù„Ø®Ø¯Ù…Ø©. ÙŠÙ…ÙƒÙ† Ø­Ø¬Ø² Ù…ÙˆØ¹Ø¯ Ø¬Ø¯ÙŠØ¯ Ø¨Ø¹Ø¯ Ø¥Ù„ØºØ§Ø¦Ù‡',
+    'bk_err_overlap'     => 'Ù„Ø¯ÙŠÙƒ Ù…ÙˆØ¹Ø¯ Ø¢Ø®Ø± ÙÙŠ Ù†ÙØ³ Ø§Ù„ÙŠÙˆÙ… ÙˆØ§Ù„ÙˆÙ‚Øª',
+    'bk_err_csrf'        => 'Ø§Ù†ØªÙ‡Øª ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„ØµÙØ­Ø©ØŒ ÙŠØ±Ø¬Ù‰ Ø¥Ø¹Ø§Ø¯Ø© Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø©',
+    'bk_err_server'      => 'Ø­Ø¯Ø« Ø®Ø·Ø£ØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù„Ø§Ø­Ù‚Ø§Ù‹',
+    'ticket_title'       => 'ØªØ°ÙƒØ±Ø© Ø§Ù„Ù…ÙˆØ¹Ø¯',
+    'ticket_success'     => 'ØªÙ… ØªØ£ÙƒÙŠØ¯ Ù…ÙˆØ¹Ø¯Ùƒ Ø¨Ù†Ø¬Ø§Ø­ âœ…',
+    'ticket_ref'         => 'Ø§Ù„Ø±Ù‚Ù… Ø§Ù„Ù…Ø±Ø¬Ø¹ÙŠ',
+    'ticket_citizen'     => 'Ø§Ù„Ù…ÙˆØ§Ø·Ù†',
+    'status_label'       => 'Ø§Ù„Ø­Ø§Ù„Ø©',
+    'status_pending'     => 'Ù…Ø­Ø¬ÙˆØ²',
+    'status_confirmed'   => 'Ù…Ø¤ÙƒÙŽÙ‘Ø¯',
+    'status_done'        => 'Ù…Ù†Ø¬Ø²',
+    'status_cancelled'   => 'Ù…Ù„ØºÙ‰',
+    'print_ticket'       => 'Ø·Ø¨Ø§Ø¹Ø© Ø§Ù„ØªØ°ÙƒØ±Ø©',
+    'appt_subtitle'      => 'Ø¬Ù…ÙŠØ¹ Ù…ÙˆØ§Ø¹ÙŠØ¯Ùƒ ÙˆØ­Ø§Ù„ØªÙ‡Ø§. ÙŠÙ…ÙƒÙ† Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ù…ÙˆØ¹Ø¯ Ø§Ù„Ù…Ø­Ø¬ÙˆØ² Ù‚Ø¨Ù„ Ø­Ù„ÙˆÙ„ ÙˆÙ‚ØªÙ‡.',
+    'upcoming_appts'     => 'Ø§Ù„Ù…ÙˆØ§Ø¹ÙŠØ¯ Ø§Ù„Ù‚Ø§Ø¯Ù…Ø©',
+    'past_appts'         => 'Ø§Ù„Ù…ÙˆØ§Ø¹ÙŠØ¯ Ø§Ù„Ø³Ø§Ø¨Ù‚Ø© ÙˆØ§Ù„Ù…Ù„ØºØ§Ø©',
+    'no_upcoming'        => 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…ÙˆØ§Ø¹ÙŠØ¯ Ù‚Ø§Ø¯Ù…Ø©',
+    'no_appts'           => 'Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…ÙˆØ§Ø¹ÙŠØ¯ Ø­ØªÙ‰ Ø§Ù„Ø¢Ù†. Ù„Ø­Ø¬Ø² Ù…ÙˆØ¹Ø¯ØŒ Ø§Ø®ØªØ± Â«Ø­Ø¬Ø² Ù…ÙˆØ¹Ø¯Â» Ù…Ù† Ø§Ù„Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„Ø¬Ø§Ù†Ø¨ÙŠØ©.',
+    'date_label'         => 'Ø§Ù„ÙŠÙˆÙ…',
+    'actions_label'      => 'Ø¥Ø¬Ø±Ø§Ø¡Ø§Øª',
+    'view_ticket'        => 'Ø¹Ø±Ø¶ Ø§Ù„ØªØ°ÙƒØ±Ø©',
+    'cancel_appt'        => 'Ø¥Ù„ØºØ§Ø¡',
+    'cancel_confirm'     => 'Ù‡Ù„ ØªØ±ØºØ¨ ÙÙŠ Ø¥Ù„ØºØ§Ø¡ Ù‡Ø°Ø§ Ø§Ù„Ù…ÙˆØ¹Ø¯ØŸ',
+    'msg_cancelled'      => 'ØªÙ… Ø¥Ù„ØºØ§Ø¡ Ø§Ù„Ù…ÙˆØ¹Ø¯ØŒ ÙˆØ£ØµØ¨Ø­ Ø§Ù„ÙˆÙ‚Øª Ù…ØªØ§Ø­Ø§Ù‹ Ù„Ù…ÙˆØ§Ø·Ù† Ø¢Ø®Ø±',
+    'msg_cancel_failed'  => 'ØªØ¹Ø°Ù‘Ø± Ø¥Ù„ØºØ§Ø¡ Ù‡Ø°Ø§ Ø§Ù„Ù…ÙˆØ¹Ø¯',
+
+    'profile_hint'       => 'ÙŠÙ…ÙƒÙ† ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„Ù‡Ø§ØªÙ ÙˆØ§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ ÙˆÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±. Ø£Ù…Ø§ Ø§Ù„Ø§Ø³Ù… ÙˆØ§Ù„Ù„Ù‚Ø¨ ÙˆØ±Ù‚Ù… Ø´Ù‡Ø§Ø¯Ø© Ø§Ù„Ù…ÙŠÙ„Ø§Ø¯ ÙÙ„Ø§ ØªØªØºÙŠØ±.',
+    'personal_info'      => 'Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ø§Ù„Ø´Ø®ØµÙŠØ©',
+    'change_password'    => 'ØªØºÙŠÙŠØ± ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ±',
+    'current_password'   => 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ©',
+    'new_password'       => 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©',
+    'confirm_new_password' => 'ØªØ£ÙƒÙŠØ¯ ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø©',
+    'save_changes'       => 'Ø­ÙØ¸ Ø§Ù„ØªØ¹Ø¯ÙŠÙ„Ø§Øª',
+    'msg_info_saved'     => 'ØªÙ… Ø­ÙØ¸ Ø§Ù„Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ø¨Ù†Ø¬Ø§Ø­ âœ…',
+    'msg_pass_saved'     => 'ØªÙ… ØªØºÙŠÙŠØ± ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø¨Ù†Ø¬Ø§Ø­ âœ…',
+    'err_phone'          => 'Ø±Ù‚Ù… Ø§Ù„Ù‡Ø§ØªÙ ØºÙŠØ± ØµØ§Ù„Ø­',
+    'err_email'          => 'Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ ØºÙŠØ± ØµØ§Ù„Ø­',
+    'err_email_used'     => 'Ù‡Ø°Ø§ Ø§Ù„Ø¨Ø±ÙŠØ¯ Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ Ù…Ø³ØªØ¹Ù…Ù„ ÙÙŠ Ø­Ø³Ø§Ø¨ Ø¢Ø®Ø±',
+    'err_old_password'   => 'ÙƒÙ„Ù…Ø© Ø§Ù„Ù…Ø±ÙˆØ± Ø§Ù„Ø­Ø§Ù„ÙŠØ© ØºÙŠØ± ØµØ­ÙŠØ­Ø©',
+    'rights'             => 'Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø­Ù‚ÙˆÙ‚ Ù…Ø­ÙÙˆØ¸Ø©',
+    'skip_to_content'    => 'ØªØ®Ø·ÙŽÙ‘ Ø¥Ù„Ù‰ Ø§Ù„Ù…Ø­ØªÙˆÙ‰',
+    'text_size'          => 'Ø­Ø¬Ù… Ø§Ù„Ø®Ø·',
+    'text_smaller'       => 'ØªØµØºÙŠØ± Ø§Ù„Ø®Ø·',
+    'text_normal'        => 'Ø§Ù„Ø­Ø¬Ù… Ø§Ù„Ø§ÙØªØ±Ø§Ø¶ÙŠ Ù„Ù„Ø®Ø·',
+    'text_larger'        => 'ØªÙƒØ¨ÙŠØ± Ø§Ù„Ø®Ø·',
+    'docs_button'        => 'Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚',
+    'docs_title'         => 'Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚ Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø©',
+    'docs_notice_title'  => 'ØªÙ†Ø¨ÙŠÙ‡ Ù…Ù‡Ù…',
+    'docs_notice'        => 'Ø±ÙØ¹ Ø§Ù„Ù…Ù„ÙØ§Øª Ù„Ø§ ÙŠÙÙƒÙ…Ù„ Ø§Ù„Ø¥Ø¬Ø±Ø§Ø¡. Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚ Ø§Ù„Ù…Ø±ÙÙˆØ¹Ø© Ù‡Ù†Ø§ Ù„Ù„ØªØ­Ù‚Ù‚ Ø§Ù„Ù…Ø³Ø¨Ù‚ ÙÙ‚Ø·ØŒ ÙˆÙŠØ¬Ø¨ Ø§Ù„Ø­Ø¶ÙˆØ± ÙÙŠ Ù…ÙˆØ¹Ø¯Ùƒ Ù„ØªÙ‚Ø¯ÙŠÙ… Ø§Ù„Ø£ØµÙˆÙ„ Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø©ØŒ ÙˆÙŠØªÙ… Ø§Ù„ØªÙ‚Ø§Ø· Ø§Ù„ØµÙˆØ±Ø© ÙˆØ§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¨ÙŠÙˆÙ…ØªØ±ÙŠØ© Ø­Ø¶ÙˆØ±ÙŠØ§Ù‹ ÙÙŠ Ø§Ù„Ù…Ø¤Ø³Ø³Ø©.',
+    'docs_request_type'  => 'Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨',
+    'docs_choose_type'   => 'Ø§Ø®ØªØ± Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨',
+    'docs_type_hint'     => 'Ø§Ø®ØªØ± Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨ Ù„ØªØ¸Ù‡Ø± Ù‚Ø§Ø¦Ù…Ø© Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚ Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© Ù„Ù‡.',
+    'docs_type_locked'   => 'Ù„Ø§ ÙŠÙ…ÙƒÙ† ØªØºÙŠÙŠØ± Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨ Ø¨Ø¹Ø¯ Ø±ÙØ¹ ÙˆØ«Ø§Ø¦Ù‚. Ø§Ø­Ø°Ù Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚ Ø§Ù„Ù…Ø±ÙÙˆØ¹Ø© Ø£ÙˆÙ„Ø§Ù‹.',
+    'docs_save'          => 'Ø­ÙØ¸',
+    'docs_progress'      => 'Ù…Ù† Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚ Ø§Ù„Ø±Ù‚Ù…ÙŠØ© Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© Ù…Ø±ÙÙˆØ¹Ø©',
+    'docs_required'      => 'Ù…Ø·Ù„ÙˆØ¨Ø©',
+    'docs_conditional'   => 'Ø­Ø³Ø¨ Ø§Ù„Ø­Ø§Ù„Ø©',
+    'docs_mode_upload'   => 'Ø§Ø±ÙØ¹ Ù†Ø³Ø®Ø© Ø±Ù‚Ù…ÙŠØ©',
+    'docs_mode_original' => 'Ø§Ø±ÙØ¹ Ù†Ø³Ø®Ø© Ø±Ù‚Ù…ÙŠØ©ØŒ ÙˆØ§Ø­Ø¶Ø± Ø§Ù„Ø£ØµÙ„ ÙŠÙˆÙ… Ø§Ù„Ù…ÙˆØ¹Ø¯',
+    'docs_mode_onsite'   => 'ØªÙÙ‚Ø¯ÙŽÙ‘Ù… Ø­Ø¶ÙˆØ±ÙŠØ§Ù‹ ÙŠÙˆÙ… Ø§Ù„Ù…ÙˆØ¹Ø¯ ÙˆÙ„Ø§ ØªÙØ±ÙØ¹ Ù‡Ù†Ø§',
+    'docs_st_none'       => 'Ù„Ù… ØªÙØ±ÙØ¹',
+    'docs_st_pending'    => 'Ù‚ÙŠØ¯ Ø§Ù„Ù…Ø±Ø§Ø¬Ø¹Ø©',
+    'docs_st_accepted'   => 'Ù…Ù‚Ø¨ÙˆÙ„Ø©',
+    'docs_st_rejected'   => 'Ù…Ø±ÙÙˆØ¶Ø©',
+    'docs_reason'        => 'Ø³Ø¨Ø¨ Ø§Ù„Ø±ÙØ¶:',
+    'docs_upload'        => 'Ø±ÙØ¹',
+    'docs_replace'       => 'Ø§Ø³ØªØ¨Ø¯Ø§Ù„',
+    'docs_view'          => 'Ø¹Ø±Ø¶',
+    'docs_delete'        => 'Ø­Ø°Ù',
+    'docs_delete_confirm' => 'Ù‡Ù„ ØªØ±ØºØ¨ ÙÙŠ Ø­Ø°Ù Ù‡Ø°Ø§ Ø§Ù„Ù…Ù„ÙØŸ',
+    'docs_formats'       => 'Ø§Ù„ØµÙŠØº Ø§Ù„Ù…Ù‚Ø¨ÙˆÙ„Ø©: PDF Ø£Ùˆ JPG Ø£Ùˆ PNGØŒ Ø¨Ø­Ø¬Ù… Ø£Ù‚ØµØ§Ù‡ 5 Ù…ÙŠØºØ§Ø¨Ø§ÙŠØª. Ø¥Ù† ÙƒØ§Ù†Øª Ø§Ù„ÙˆØ«ÙŠÙ‚Ø© Ù…Ù† Ø£ÙƒØ«Ø± Ù…Ù† ØµÙØ­Ø© ÙØ§Ø¯Ù…Ø¬Ù‡Ø§ ÙÙŠ Ù…Ù„Ù PDF ÙˆØ§Ø­Ø¯.',
+    'docs_readonly'      => 'Ù„Ù… ÙŠØ¹Ø¯ Ù‡Ø°Ø§ Ø§Ù„Ù…ÙˆØ¹Ø¯ ÙŠÙ‚Ø¨Ù„ ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚ (Ù…Ù„ØºÙ‰ Ø£Ùˆ Ø§Ù†Ù‚Ø¶Ù‰ ÙˆÙ‚ØªÙ‡).',
+    'docs_msg_type'      => 'ØªÙ… Ø­ÙØ¸ Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨',
+    'docs_msg_uploaded'  => 'ØªÙ… Ø±ÙØ¹ Ø§Ù„Ù…Ù„Ù Ø¨Ù†Ø¬Ø§Ø­',
+    'docs_msg_deleted'   => 'ØªÙ… Ø­Ø°Ù Ø§Ù„Ù…Ù„Ù',
+    'docs_err_invalid'   => 'Ø·Ù„Ø¨ ØºÙŠØ± ØµØ§Ù„Ø­',
+    'docs_err_closed'    => 'Ù„Ù… ÙŠØ¹Ø¯ Ù‡Ø°Ø§ Ø§Ù„Ù…ÙˆØ¹Ø¯ ÙŠÙ‚Ø¨Ù„ ØªØ¹Ø¯ÙŠÙ„ Ø§Ù„ÙˆØ«Ø§Ø¦Ù‚',
+    'docs_err_file'      => 'ØªØ¹Ø°Ù‘Ø± Ø±ÙØ¹ Ø§Ù„Ù…Ù„ÙØŒ ÙŠØ±Ø¬Ù‰ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ù† Ø¬Ø¯ÙŠØ¯',
+    'docs_err_size'      => 'Ø­Ø¬Ù… Ø§Ù„Ù…Ù„Ù ÙŠØªØ¬Ø§ÙˆØ² 5 Ù…ÙŠØºØ§Ø¨Ø§ÙŠØª',
+    'docs_err_format'    => 'ØµÙŠØºØ© Ø§Ù„Ù…Ù„Ù ØºÙŠØ± Ù…Ù‚Ø¨ÙˆÙ„Ø© (PDF Ø£Ùˆ JPG Ø£Ùˆ PNG ÙÙ‚Ø·)',
+    'docs_err_locked'    => 'Ù„Ø§ ÙŠÙ…ÙƒÙ† ØªØ¹Ø¯ÙŠÙ„ ÙˆØ«ÙŠÙ‚Ø© ØªÙ…Øª Ø§Ù„Ù…ÙˆØ§ÙÙ‚Ø© Ø¹Ù„ÙŠÙ‡Ø§',
+    'docs_err_onsite'    => 'Ù‡Ø°Ù‡ Ø§Ù„ÙˆØ«ÙŠÙ‚Ø© ØªÙÙ‚Ø¯ÙŽÙ‘Ù… Ø­Ø¶ÙˆØ±ÙŠØ§Ù‹ ÙˆÙ„Ø§ ØªÙØ±ÙØ¹',
+    'docs_err_no_type'   => 'Ø§Ø®ØªØ± Ù†ÙˆØ¹ Ø§Ù„Ø·Ù„Ø¨ Ø£ÙˆÙ„Ø§Ù‹',
+];
+n`n
+C:\xampp\htdocs\sigr-sb\lang\fr.phpn`phpn
+<?php
+return [
+    'site_tagline'      => 'SystÃ¨me intelligent de gestion des rendez-vous biomÃ©triques',
+    'republic'          => 'RÃ©publique AlgÃ©rienne DÃ©mocratique et Populaire',
+    'lang_ar'           => 'Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©',
+    'lang_fr'           => 'FranÃ§ais',
+
+    'page_register'     => 'CrÃ©er un compte',
+    'register_title'    => 'CrÃ©er un nouveau compte',
+    'register_subtitle' => 'Veuillez saisir vos informations avec prÃ©cision pour profiter des services de la plateforme',
+    'first_name'        => 'PrÃ©nom',
+    'first_name_ph'     => 'Entrez votre prÃ©nom',
+    'last_name'         => 'Nom',
+    'last_name_ph'      => 'Entrez votre nom',
+    'phone'             => 'NumÃ©ro de tÃ©lÃ©phone',
+    'phone_ph'          => 'Entrez votre numÃ©ro de tÃ©lÃ©phone',
+    'email'             => 'Adresse e-mail',
+    'email_ph'          => 'Entrez votre adresse e-mail',
+    'birth_cert'        => 'NumÃ©ro d\'acte de naissance',
+    'birth_cert_ph'     => 'Entrez le numÃ©ro d\'acte de naissance (5 chiffres)',
+    'birth_cert_title'  => 'Saisissez exactement 5 chiffres',
+    'password'          => 'Mot de passe',
+    'password_ph'       => 'Entrez votre mot de passe',
+    'password_confirm'  => 'Confirmer le mot de passe',
+    'password_confirm_ph' => 'Saisissez Ã  nouveau le mot de passe',
+    'terms'             => 'J\'accepte les conditions gÃ©nÃ©rales et la politique de confidentialitÃ©',
+    'register_btn'      => 'S\'inscrire',
+    'or'                => 'ou',
+    'have_account'      => 'Vous avez dÃ©jÃ  un compte ? Se connecter',
+
+    'hero_title'        => 'Plateforme officielle de gestion<br>des rendez-vous biomÃ©triques',
+    'hero_sub'          => 'Des services plus proches .. une administration plus simple',
+    'passport'          => 'Passeport biomÃ©trique',
+    'passport_sub'      => 'DÃ©livrance et renouvellement du passeport',
+    'id_card'           => 'Carte nationale d\'identitÃ©',
+    'id_card_sub'       => 'DÃ©livrance et renouvellement de la carte',
+    'license'           => 'Permis de conduire',
+    'license_sub'       => 'DÃ©livrance et renouvellement du permis',
+
+    'help_center'       => 'Centre d\'aide',
+    'data_security'     => 'SÃ©curitÃ© de vos donnÃ©es',
+    'data_security_sub' => 'Vos donnÃ©es sont protÃ©gÃ©es et sÃ©curisÃ©es',
+    'work_hours'        => 'Horaires de travail',
+    'work_hours_sub'    => 'Dimanche - Jeudi : 08:00 - 16:00',
+       'together'          => 'Ensemble pour un meilleur service public',
+
+    'err_password_match' => 'Le mot de passe et sa confirmation ne correspondent pas',
+    'err_password_short' => 'Le mot de passe doit contenir au moins 6 caractÃ¨res',
+    'err_birth_cert'     => 'Le numÃ©ro d\'acte de naissance doit contenir 5 chiffres',
+    'err_exists'         => 'Ce numÃ©ro de naissance ou cet e-mail est dÃ©jÃ  enregistrÃ©',
+    'err_server'         => 'Une erreur est survenue, veuillez rÃ©essayer plus tard',
+       'success_register'   => 'Votre compte a Ã©tÃ© crÃ©Ã© avec succÃ¨s âœ…',
+
+    'login_title'        => 'Connexion',
+    'login_subtitle'     => 'Saisissez votre numÃ©ro de naissance et votre mot de passe pour accÃ©der Ã  votre compte',
+    'login_btn'          => 'Se connecter',
+    'no_account'         => 'Vous n\'avez pas de compte ? CrÃ©er un compte',
+    'err_login'          => 'NumÃ©ro de naissance ou mot de passe incorrect',
+        'logout'             => 'DÃ©connexion',
+
+    'welcome'            => 'Bienvenue,',
+    'citizen_space'      => 'Espace citoyen',
+    'book_appointment'   => 'Prendre rendez-vous',
+    'my_appointments'    => 'Mes rendez-vous',
+    'my_profile'         => 'Mon profil',
+       'soon'               => 'BientÃ´t disponible',
+
+    'book_subtitle'      => 'Choisissez le service, la commune, puis le jour et l\'heure',
+    'choose_service'     => 'Choisir le service',
+    'choose_municipality'=> 'Choisir la commune',
+    'choose_date'        => 'Choisir le jour',
+    'choose_time'        => 'Choisir l\'heure',
+    'pick_first'         => 'Choisissez d\'abord le service et la commune',
+    'time_note'          => 'Il est conseillÃ© d\'arriver 20 minutes avant votre rendez-vous.',
+    'no_slots'           => 'Aucun horaire disponible ce jour-lÃ ',
+    'slot_full'          => 'Complet',
+    'morning'            => 'Matin',
+    'afternoon'          => 'AprÃ¨s-midi',
+    'confirm_booking'    => 'Confirmer la rÃ©servation',
+    'back'               => 'Retour',
+        'your_choice'        => 'Votre choix :',
+
+    'citizen_welcome'    => 'Bienvenue dans l\'espace citoyen',
+    'citizen_tagline'    => 'Ensemble vers des services administratifs modernes et efficaces',
+    'citizen_account'    => 'Compte citoyen',
+    'nav_home'           => 'Accueil',
+    'soon_tag'           => 'BientÃ´t',
+    'next_appointment'   => 'Votre prochain rendez-vous',
+    'no_next'            => 'Aucun rendez-vous Ã  venir. Pour en prendre un, choisissez Â« Prendre rendez-vous Â» dans le menu.',
+    'service_label'      => 'Service',
+    'municipality_label' => 'Commune',
+    'time_label'         => 'Heure',
+    'reception_info'     => 'Informations d\'accueil',
+    'reception_days'     => 'Du dimanche au jeudi',
+    'reception_hours'    => 'de 08:00 Ã  12:00, puis de 14:00 Ã  16:00',
+    'appt_duration'      => 'DurÃ©e du rendez-vous : environ 10 minutes',
+    'months'             => ['Janvier', 'FÃ©vrier', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'AoÃ»t', 'Septembre', 'Octobre', 'Novembre', 'DÃ©cembre'],
+    'days_full'          => ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'],
+    'choose_wilaya'      => 'Choisir la wilaya',
+    'wilaya_label'       => 'Wilaya',
+    'book_title'         => 'Choix du service et du rendez-vous',
+    'book_hint'          => 'Choisissez le service et la wilaya, puis le jour et l\'heure',
+    'pick_first_w'       => 'Choisissez d\'abord le service et la wilaya',
+    'pick_date'          => 'Choisissez un jour dans le calendrier',
+    'slot_hint'          => 'Chaque rendez-vous dure 10 minutes',
+    'book_flow'          => 'Choisissez la wilaya, puis le service, ensuite le jour et l\'heure. Chaque wilaya et chaque service ont leurs propres horaires.',
+    'need_wilaya'        => 'Choisissez d\'abord la wilaya',
+    'need_service'       => 'Choisissez le service pour afficher les horaires',
+    'booking_failed_title' => 'Impossible de confirmer la rÃ©servation',
+    'back_to_booking'    => 'Retour Ã  la rÃ©servation',
+    'bk_err_invalid'     => 'DonnÃ©es de rÃ©servation invalides, veuillez rÃ©essayer',
+    'bk_err_unavailable' => 'Ce service n\'est pas disponible actuellement dans cette wilaya',
+    'bk_err_taken'       => 'Cet horaire vient d\'Ãªtre complÃ©tÃ©, veuillez en choisir un autre',
+    'bk_err_same_service'=> 'Vous avez dÃ©jÃ  un rendez-vous en cours pour ce service. Vous pourrez en prendre un nouveau aprÃ¨s l\'avoir annulÃ©',
+    'bk_err_overlap'     => 'Vous avez dÃ©jÃ  un autre rendez-vous Ã  la mÃªme date et Ã  la mÃªme heure',
+    'bk_err_csrf'        => 'La page a expirÃ©, veuillez rÃ©essayer',
+    'bk_err_server'      => 'Une erreur est survenue, veuillez rÃ©essayer plus tard',
+    'ticket_title'       => 'Ticket de rendez-vous',
+    'ticket_success'     => 'Votre rendez-vous a Ã©tÃ© confirmÃ© avec succÃ¨s âœ…',
+    'ticket_ref'         => 'RÃ©fÃ©rence',
+    'ticket_citizen'     => 'Citoyen',
+    'status_label'       => 'Statut',
+    'status_pending'     => 'RÃ©servÃ©',
+    'status_confirmed'   => 'ConfirmÃ©',
+    'status_done'        => 'TerminÃ©',
+    'status_cancelled'   => 'AnnulÃ©',
+    'print_ticket'       => 'Imprimer le ticket',
+    'appt_subtitle'      => 'Tous vos rendez-vous et leur statut. Un rendez-vous rÃ©servÃ© peut Ãªtre annulÃ© avant son heure.',
+    'upcoming_appts'     => 'Rendez-vous Ã  venir',
+    'past_appts'         => 'Rendez-vous passÃ©s et annulÃ©s',
+    'no_upcoming'        => 'Aucun rendez-vous Ã  venir',
+    'no_appts'           => 'Aucun rendez-vous pour le moment. Pour en prendre un, choisissez Â« Prendre rendez-vous Â» dans le menu.',
+    'date_label'         => 'Date',
+    'actions_label'      => 'Actions',
+    'view_ticket'        => 'Voir le ticket',
+    'cancel_appt'        => 'Annuler',
+    'cancel_confirm'     => 'Voulez-vous annuler ce rendez-vous ?',
+    'msg_cancelled'      => 'Le rendez-vous a Ã©tÃ© annulÃ©, l\'horaire est de nouveau disponible',
+    'msg_cancel_failed'  => 'Impossible d\'annuler ce rendez-vous',
+
+    'profile_hint'       => 'Vous pouvez modifier le tÃ©lÃ©phone, l\'e-mail et le mot de passe. Le nom, le prÃ©nom et le numÃ©ro d\'acte de naissance ne changent pas.',
+    'personal_info'      => 'Informations personnelles',
+    'change_password'    => 'Changer le mot de passe',
+    'current_password'   => 'Mot de passe actuel',
+    'new_password'       => 'Nouveau mot de passe',
+    'confirm_new_password' => 'Confirmer le nouveau mot de passe',
+    'save_changes'       => 'Enregistrer',
+    'msg_info_saved'     => 'Informations enregistrÃ©es avec succÃ¨s âœ…',
+    'msg_pass_saved'     => 'Mot de passe modifiÃ© avec succÃ¨s âœ…',
+    'err_phone'          => 'NumÃ©ro de tÃ©lÃ©phone invalide',
+    'err_email'          => 'Adresse e-mail invalide',
+    'err_email_used'     => 'Cette adresse e-mail est dÃ©jÃ  utilisÃ©e par un autre compte',
+    'err_old_password'   => 'Le mot de passe actuel est incorrect',
+    'rights'             => 'Tous droits rÃ©servÃ©s',
+    'skip_to_content'    => 'Aller au contenu',
+    'text_size'          => 'Taille du texte',
+    'text_smaller'       => 'RÃ©duire le texte',
+    'text_normal'        => 'Taille normale du texte',
+    'text_larger'        => 'Agrandir le texte',
+    'docs_button'        => 'Documents',
+    'docs_title'         => 'Documents requis',
+    'docs_notice_title'  => 'Information importante',
+    'docs_notice'        => 'Le dÃ©pÃ´t de fichiers ne complÃ¨te pas la dÃ©marche. Les documents dÃ©posÃ©s ici servent uniquement Ã  une vÃ©rification prÃ©alable : vous devez vous prÃ©senter Ã  votre rendez-vous avec les originaux requis, et la photo ainsi que les donnÃ©es biomÃ©triques sont prises sur place.',
+    'docs_request_type'  => 'Type de demande',
+    'docs_choose_type'   => 'Choisir le type de demande',
+    'docs_type_hint'     => 'Choisissez le type de demande pour afficher la liste des documents requis.',
+    'docs_type_locked'   => 'Le type de demande ne peut plus Ãªtre changÃ© aprÃ¨s le dÃ©pÃ´t de documents. Supprimez d\'abord les documents dÃ©posÃ©s.',
+    'docs_save'          => 'Enregistrer',
+    'docs_progress'      => 'documents numÃ©riques requis dÃ©posÃ©s',
+    'docs_required'      => 'Requis',
+    'docs_conditional'   => 'Selon le cas',
+    'docs_mode_upload'   => 'DÃ©posez une copie numÃ©rique',
+    'docs_mode_original' => 'DÃ©posez une copie numÃ©rique et apportez l\'original le jour du rendez-vous',
+    'docs_mode_onsite'   => 'Ã€ prÃ©senter sur place le jour du rendez-vous (non dÃ©posÃ© ici)',
+    'docs_st_none'       => 'Non dÃ©posÃ©',
+    'docs_st_pending'    => 'En cours de vÃ©rification',
+    'docs_st_accepted'   => 'AcceptÃ©',
+    'docs_st_rejected'   => 'RefusÃ©',
+    'docs_reason'        => 'Motif du refus :',
+    'docs_upload'        => 'DÃ©poser',
+    'docs_replace'       => 'Remplacer',
+    'docs_view'          => 'Voir',
+    'docs_delete'        => 'Supprimer',
+    'docs_delete_confirm' => 'Voulez-vous supprimer ce fichier ?',
+    'docs_formats'       => 'Formats acceptÃ©s : PDF, JPG ou PNG, 5 Mo maximum. Si le document comporte plusieurs pages, regroupez-les dans un seul fichier PDF.',
+    'docs_readonly'      => 'Ce rendez-vous n\'accepte plus de modification des documents (annulÃ© ou passÃ©).',
+    'docs_msg_type'      => 'Type de demande enregistrÃ©',
+    'docs_msg_uploaded'  => 'Fichier dÃ©posÃ© avec succÃ¨s',
+    'docs_msg_deleted'   => 'Fichier supprimÃ©',
+    'docs_err_invalid'   => 'RequÃªte invalide',
+    'docs_err_closed'    => 'Ce rendez-vous n\'accepte plus de modification des documents',
+    'docs_err_file'      => 'Ã‰chec du dÃ©pÃ´t du fichier, veuillez rÃ©essayer',
+    'docs_err_size'      => 'Le fichier dÃ©passe 5 Mo',
+    'docs_err_format'    => 'Format de fichier non acceptÃ© (PDF, JPG ou PNG uniquement)',
+    'docs_err_locked'    => 'Un document dÃ©jÃ  acceptÃ© ne peut pas Ãªtre modifiÃ©',
+    'docs_err_onsite'    => 'Ce document est Ã  prÃ©senter sur place et ne se dÃ©pose pas',
+    'docs_err_no_type'   => 'Choisissez d\'abord le type de demande',
+];
+n`n

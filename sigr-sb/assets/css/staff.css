@@ -1,0 +1,4 @@
+.staff .info-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 1.25rem; }
+.staff .info-card { margin-bottom: 1rem; }
+.staff .info-grid strong { font-size: 2rem; color: var(--green); }
+.staff form { margin: .75rem 0; }

@@ -1,0 +1,8 @@
+{
+  "name": "SIGR-SB Agent",
+  "short_name": "SIGR-SB",
+  "start_url": "offline.html",
+  "display": "standalone",
+  "theme_color": "#0f6b46",
+  "background_color": "#ffffff"
+}
